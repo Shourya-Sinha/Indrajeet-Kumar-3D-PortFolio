@@ -3,54 +3,41 @@
 import { useEffect, useRef } from "react";
 import * as THREE from "three";
 
-const fireVertex = `
-  varying vec2 vUv;
+const FIREBALL_COUNT = 12;
+
+const fireballVertex = `
+  attribute float aAge;
+  attribute float aSeed;
+  uniform float uPixelRatio;
+  uniform float uTime;
+  varying float vLife;
+  varying float vSeed;
   void main() {
-    vUv = uv;
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    float age = aAge;
+    float life = 1.0 - smoothstep(0.38, 0.72, age);
+    float grow = smoothstep(0.0, 0.20, age);
+    vec2 p = position.xy;
+    p += vec2(sin(uTime * 7.0 + aSeed * 8.0), cos(uTime * 6.0 + aSeed * 4.0)) * 0.004 * life;
+    gl_Position = vec4(p, 0.0, 1.0);
+    gl_PointSize = mix(2.0, 13.0 + aSeed * 4.0, grow) * life * uPixelRatio;
+    vLife = life;
+    vSeed = aSeed;
   }
 `;
 
-const fireFragment = `
+const fireballFragment = `
   precision highp float;
-  varying vec2 vUv;
-  uniform float uTrailStrength;
-  uniform float uTime;
-
-  float hash21(vec2 p) {
-    p = fract(p * vec2(123.34, 345.45));
-    p += dot(p, p + 34.345);
-    return fract(p.x * p.y);
-  }
-
-  float noise21(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
-               mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x), f.y);
-  }
-
+  varying float vLife;
+  varying float vSeed;
   void main() {
-    vec2 uv = vUv;
-    float t = uTime;
-    float turbulence = noise21(vec2(uv.x * 9.0 - t * 2.8, uv.y * 5.0 + t * 0.7));
-    float centerLine = 0.50 + sin(uv.x * 18.0 - t * 4.0) * 0.025 + (turbulence - 0.5) * 0.09;
-    float distanceToFlame = abs(uv.y - centerLine);
-    float tail = smoothstep(0.02, 0.22, uv.x) * (1.0 - smoothstep(0.78, 1.0, uv.x));
-    float hotCore = exp(-distanceToFlame * distanceToFlame * 300.0) * tail;
-    float emberBody = exp(-distanceToFlame * distanceToFlame * 78.0) * tail;
-    float head = exp(-length((uv - vec2(0.76, 0.50)) * vec2(6.0, 10.0)) * 2.4);
-    float sparks = smoothstep(0.55, 0.95, turbulence) * emberBody * 0.35;
-    float heat = clamp(hotCore * 0.82 + emberBody * 0.42 + head * 0.48 + sparks, 0.0, 1.0);
-    vec3 deepRed = vec3(0.42, 0.025, 0.008);
-    vec3 flameRed = vec3(0.96, 0.12, 0.018);
-    vec3 orange = vec3(1.0, 0.39, 0.08);
-    vec3 whiteHot = vec3(1.0, 0.76, 0.42);
-    vec3 color = mix(deepRed, flameRed, smoothstep(0.04, 0.42, heat));
-    color = mix(color, orange, smoothstep(0.32, 0.75, heat));
-    color = mix(color, whiteHot, smoothstep(0.72, 0.98, heat));
-    float alpha = heat * uTrailStrength * (0.18 + hotCore * 0.34 + head * 0.16);
+    vec2 p = gl_PointCoord - vec2(0.5);
+    float radius = length(p) * 2.0;
+    float core = 1.0 - smoothstep(0.0, 0.48, radius);
+    float halo = exp(-radius * radius * 4.2) * 0.72;
+    vec3 ember = vec3(1.0, 0.16 + vSeed * 0.15, 0.025);
+    vec3 hotCore = vec3(1.0, 0.72 + vSeed * 0.18, 0.38);
+    vec3 color = mix(ember, hotCore, smoothstep(0.18, 0.9, core));
+    float alpha = (core * 0.68 + halo * 0.48) * vLife;
     gl_FragColor = vec4(color, alpha);
   }
 `;
@@ -165,29 +152,38 @@ export function InteractiveDotField() {
     let pointerReady = false;
     let lastPointerAt = 0;
     let lastMoveAt = 0;
-    let trailAngle = 0;
+    let lastSpawnPosition: { x: number; y: number } | undefined;
+    const emberTrail: { x: number; y: number; born: number }[] = [];
     const shared = {
       uPointer: { value: new THREE.Vector2(0, 0) },
       uPointerActive: { value: 0 },
       uTime: { value: 0 },
     };
-    const fireUniforms = {
-      uTrailStrength: { value: 0 },
+    const fireballPositions = new Float32Array(FIREBALL_COUNT * 3);
+    const fireballAges = new Float32Array(FIREBALL_COUNT).fill(2);
+    const fireballGeometry = new THREE.BufferGeometry();
+    const fireballPositionAttribute = new THREE.BufferAttribute(fireballPositions, 3);
+    const fireballAgeAttribute = new THREE.BufferAttribute(fireballAges, 1);
+    fireballGeometry.setAttribute("position", fireballPositionAttribute);
+    fireballGeometry.setAttribute("aAge", fireballAgeAttribute);
+    fireballGeometry.setAttribute("aSeed", new THREE.BufferAttribute(Float32Array.from({ length: FIREBALL_COUNT }, () => Math.random()), 1));
+    const fireballUniforms = {
+      uPixelRatio: { value: renderer.getPixelRatio() },
       uTime: shared.uTime,
     };
-    const fire = new THREE.Mesh(
-      new THREE.PlaneGeometry(2.2, 1.2),
-      new THREE.ShaderMaterial({
-        uniforms: fireUniforms,
-        vertexShader: fireVertex,
-        fragmentShader: fireFragment,
-        transparent: true,
-        depthTest: false,
-        depthWrite: false,
-      })
-    );
-    fire.renderOrder = 0;
-    scene.add(fire);
+    const fireballMaterial = new THREE.ShaderMaterial({
+      uniforms: fireballUniforms,
+      vertexShader: fireballVertex,
+      fragmentShader: fireballFragment,
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    });
+    const fireballs = new THREE.Points(fireballGeometry, fireballMaterial);
+    fireballs.frustumCulled = false;
+    fireballs.renderOrder = 2;
+    scene.add(fireballs);
 
     const pointMaterial = new THREE.ShaderMaterial({
       uniforms: {
@@ -231,6 +227,8 @@ export function InteractiveDotField() {
         pointer.set(nextX, nextY);
         targetPointer.set(nextX, nextY);
         pointerReady = true;
+        lastSpawnPosition = { x: nextX, y: nextY };
+        emberTrail.push({ x: nextX, y: nextY, born: now });
         lastPointerAt = now;
         lastMoveAt = now;
         return;
@@ -241,6 +239,25 @@ export function InteractiveDotField() {
       targetPointer.set(nextX, nextY);
       lastPointerAt = now;
       lastMoveAt = now;
+
+      if (lastSpawnPosition) {
+        const dx = (nextX - lastSpawnPosition.x) * window.innerWidth;
+        const dy = (nextY - lastSpawnPosition.y) * window.innerHeight;
+        const distance = Math.hypot(dx, dy);
+        if (distance >= 8) {
+          const steps = Math.min(4, Math.max(1, Math.floor(distance / 12)));
+          for (let step = 1; step <= steps; step += 1) {
+            const t = step / steps;
+            emberTrail.push({
+              x: THREE.MathUtils.lerp(lastSpawnPosition.x, nextX, t),
+              y: THREE.MathUtils.lerp(lastSpawnPosition.y, nextY, t),
+              born: now - (steps - step) * 18,
+            });
+          }
+          lastSpawnPosition = { x: nextX, y: nextY };
+          if (emberTrail.length > FIREBALL_COUNT) emberTrail.splice(0, emberTrail.length - FIREBALL_COUNT);
+        }
+      }
     };
     let frame = 0;
     let lastFrame = 0;
@@ -266,16 +283,22 @@ export function InteractiveDotField() {
       shared.uPointerActive.value += (trail - shared.uPointerActive.value) * easing;
       shared.uTime.value = time;
       shared.uPointer.value.set(pointer.x * 2 - 1, pointer.y * 2 - 1);
-      fireUniforms.uTrailStrength.value = shared.uPointerActive.value;
 
-      const worldVelocity = new THREE.Vector2(velocity.x * camera.right, velocity.y);
-      if (worldVelocity.lengthSq() > 0.0008) trailAngle = Math.atan2(worldVelocity.y, worldVelocity.x);
-      const direction = new THREE.Vector2(Math.cos(trailAngle), Math.sin(trailAngle));
-      const cursorWorldX = (pointer.x * 2 - 1) * camera.right;
-      const cursorWorldY = pointer.y * 2 - 1;
-      // Place the hot leading tip at the cursor; the ember tail trails behind it.
-      fire.position.set(cursorWorldX - direction.x * 0.57, cursorWorldY - direction.y * 0.57, 0);
-      fire.rotation.z = trailAngle;
+      while (emberTrail.length && now - emberTrail[0].born > 720) emberTrail.shift();
+      for (let i = 0; i < FIREBALL_COUNT; i += 1) {
+        const particle = emberTrail[i];
+        if (!particle) {
+          fireballPositions[i * 3] = 3;
+          fireballPositions[i * 3 + 1] = 3;
+          fireballAges[i] = 2;
+          continue;
+        }
+        fireballPositions[i * 3] = particle.x * 2 - 1;
+        fireballPositions[i * 3 + 1] = 1 - particle.y * 2;
+        fireballAges[i] = Math.max(0, (now - particle.born) / 1000);
+      }
+      fireballPositionAttribute.needsUpdate = true;
+      fireballAgeAttribute.needsUpdate = true;
       renderer.render(scene, camera);
       if (!reducedMotion) frame = window.requestAnimationFrame(render);
     };
@@ -299,8 +322,8 @@ export function InteractiveDotField() {
       document.removeEventListener("visibilitychange", onVisibility);
       dotGeometry?.dispose();
       pointMaterial.dispose();
-      fire.geometry.dispose();
-      fire.material.dispose();
+      fireballGeometry.dispose();
+      fireballMaterial.dispose();
       renderer.dispose();
       renderer.domElement.remove();
     };
