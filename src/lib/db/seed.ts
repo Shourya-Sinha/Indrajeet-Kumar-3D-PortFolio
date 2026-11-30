@@ -1067,10 +1067,10 @@ async function runSeed(): Promise<void> {
     }> = [
       // Languages
       { name: "JavaScript (ES6+)", category: "Languages", proficiency: 95, years: "5+ yrs", inGeneralResume: true, profiles: ["general", "fullstack", "mobile"] },
-      { name: "Python", category: "Languages", proficiency: 88, years: "3+ yrs", inGeneralResume: true, profiles: ["general", "python-ai", "cybersecurity", "it-support"] },
-      { name: "C", category: "Languages", proficiency: 76, years: "4+ yrs", inGeneralResume: true, profiles: ["general", "cybersecurity"] },
-      { name: "Unix Shell Script", category: "Languages", proficiency: 82, years: "3+ yrs", inGeneralResume: true, profiles: ["general", "it-support", "cybersecurity"] },
-      { name: "TypeScript", category: "Languages", proficiency: 92, years: "3+ yrs", inGeneralResume: false, profiles: ["fullstack", "mobile"] },
+      { name: "Python", category: "Languages", proficiency: 88, years: "1+ yr", inGeneralResume: true, profiles: ["general", "python-ai", "cybersecurity", "it-support"] },
+      { name: "C", category: "Languages", proficiency: 40, years: "2+ yrs · Basic", inGeneralResume: true, profiles: ["general", "cybersecurity"] },
+      { name: "Unix Shell Script", category: "Languages", proficiency: 82, years: "1+ yr", inGeneralResume: true, profiles: ["general", "it-support", "cybersecurity"] },
+      { name: "TypeScript", category: "Languages", proficiency: 92, years: "2+ yrs", inGeneralResume: false, profiles: ["fullstack", "mobile"] },
 
       // Frontend
       { name: "React.js", category: "Frontend Engineering", proficiency: 96, years: "5+ yrs", inGeneralResume: true, profiles: ["general", "fullstack"] },
