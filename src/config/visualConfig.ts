@@ -9,7 +9,7 @@ export type ParticleMode = "portrait" | "structure" | "ripples" | "network";
 
 export const visualConfig = {
   /** Portrait photograph sampled into particles. Replace this file to change the face. */
-  portraitImage: "/images/profile-placeholder.jpg",
+  portraitImage: "/images/indrajeet-particle-portrait.png",
 
   /** Pixel sampling settings (offscreen canvas). */
   sampling: {

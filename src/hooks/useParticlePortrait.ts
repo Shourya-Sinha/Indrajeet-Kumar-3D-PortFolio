@@ -74,31 +74,40 @@ function samplePortrait(
   ctx.drawImage(img, 0, 0, width, height);
   const { data } = ctx.getImageData(0, 0, width, height);
 
+  const hasAlphaMask = data.some((value, index) => index % 4 === 3 && value < 250);
   const px = (x: number, y: number) => {
     const i = (y * width + x) * 4;
-    return [data[i] / 255, data[i + 1] / 255, data[i + 2] / 255];
+    return [data[i] / 255, data[i + 1] / 255, data[i + 2] / 255, data[i + 3] / 255];
   };
 
-  // Background color = average of the four corners.
+  // For transparent cutouts, alpha is the foreground mask. Otherwise infer
+  // a simple background tone from the corners of the photographic source.
   const corners = [
     px(0, 0),
     px(width - 1, 0),
     px(0, height - 1),
     px(width - 1, height - 1),
-  ];
-  const bg = corners.reduce(
-    (acc, c) => [acc[0] + c[0] / 4, acc[1] + c[1] / 4, acc[2] + c[2] / 4],
-    [0, 0, 0]
-  );
+  ].filter((pixel) => pixel[3] > 0.2);
+  const bg = corners.length
+    ? corners.reduce(
+        (acc, c) => [
+          acc[0] + c[0] / corners.length,
+          acc[1] + c[1] / corners.length,
+          acc[2] + c[2] / corners.length,
+        ],
+        [0, 0, 0]
+      )
+    : [0, 0, 0];
 
   const rand = mulberry32(1337);
   const raw: { x: number; y: number; z: number; r: number; g: number; b: number; size: number; random: number }[] = [];
 
   for (let y = 0; y < height; y += step) {
     for (let x = 0; x < width; x += step) {
-      const [r, g, b] = px(x, y);
+      const [r, g, b, alpha] = px(x, y);
+      if (hasAlphaMask && alpha < 0.08) continue;
       const dist = Math.hypot(r - bg[0], g - bg[1], b - bg[2]);
-      if (dist < cfg.backgroundThreshold) continue; // background — skip
+      if (!hasAlphaMask && dist < cfg.backgroundThreshold) continue; // inferred background
 
       const brightness = 0.2126 * r + 0.7152 * g + 0.0722 * b;
       const lift = (c: number) => Math.pow(c, cfg.brightnessLift);

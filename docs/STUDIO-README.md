@@ -11,17 +11,20 @@ and APIs are fully preserved and reused.
   Experiences. Engineering Intelligent Solutions." headline, dual CTAs,
   "Let's discuss your project" link, and the compact tech line
   (React · Node.js · Java · React Native · Flutter · MongoDB).
-- **Interactive particle portrait** (`ParticlePortrait.tsx`) — A real
-  photographic placeholder portrait sampled into thousands of colored
-  Three.js points. The custom GPU shader adds subtle depth, cursor repulsion,
-  scatter/reform, scroll-driven morphing, and smooth transitions between
-  Portrait, Structure, Ripples, and Network modes. ScrollTrigger drives the
-  cinematic hero transition; mobile particle sampling is reduced, reduced
-  motion is respected, and an image fallback appears when WebGL is unavailable.
-  Replace `public/images/profile-placeholder.jpg` with your own portrait using
-  the same filename; its path is centralized in `src/config/visualConfig.ts`.
-  The previous `LaptopScene.tsx` remains in the repository but is no longer used
-  as the primary hero visual.
+- **Interactive particle portrait** (`ParticlePortrait.tsx`) — Your real
+  photographic portrait is sampled into thousands of colored Three.js points.
+  The custom GPU shader adds subtle depth, cursor repulsion, scatter/reform,
+  scroll-driven reveal, and smooth transitions between Portrait, Structure,
+  Ripples, and Network modes. Mobile sampling is reduced, reduced motion is
+  respected, and a photograph fallback appears if WebGL is unavailable. The
+  processed transparent portrait lives at `public/images/indrajeet-particle-portrait.png`;
+  replace that file later to use another portrait without changing code. Its
+  path is centralized in `src/config/visualConfig.ts`. The original upload is
+  retained at `public/images/indrajeet-source.jpg`. The previous `LaptopScene.tsx`
+  remains in the repository but is no longer used as the primary hero visual.
+- **About portrait reveal** — The About section uses the same particle renderer
+  to assemble your portrait as the section scrolls into view, alongside your
+  biography, MCA/Cybersecurity education, and specialties.
 - **Projects** — Featured + supporting layout using your real CMS project
   data (screenshot, category, tech, Live Demo + GitHub buttons). Clearly
   labelled concept placeholders appear only if the database is empty.
@@ -53,8 +56,12 @@ src/components/studio/
   StudioProjects.tsx                    Project showcase
 src/components/ParticlePortrait.tsx     GPU-shader portrait + mode controls
 src/hooks/useParticlePortrait.ts        Photo sampling + particle geometry
+src/components/sections/AboutSection.tsx Scroll-triggered portrait + biography
+src/components/layout/PublicShell.tsx  Shared public page shell
+src/components/ui/GlobalInteractionCanvas.tsx  Shared ambient canvas
 src/config/visualConfig.ts              Central image path + visual settings
-public/images/profile-placeholder.jpg   Replaceable portrait source
+public/images/indrajeet-particle-portrait.png  Processed transparent portrait
+public/images/indrajeet-source.jpg      Original uploaded portrait
   StudioServices.tsx                    8-service catalog
   StudioAbout.tsx                       About + technology stack
   StudioCertificates.tsx                Certificate gallery + lightbox
@@ -71,9 +78,11 @@ npm install
 npm run dev        # then open http://localhost:3000/studio
 ```
 
-The original site remains untouched at `/`. Content (projects,
-certificates, skills, contact details) is managed from the existing
-`/admin` CMS — Studio picks it up automatically.
+The main portfolio remains at `/`. Its About section reuses the same
+photographic particle renderer, revealing your portrait as the section enters
+view; the public shell supplies one shared ambient canvas behind the page.
+Content (projects, certificates, skills, contact details) is managed from the
+existing `/admin` CMS — Studio picks it up automatically.
 
 ## Design notes (authentic upgrades)
 
