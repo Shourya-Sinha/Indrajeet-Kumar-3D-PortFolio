@@ -8,7 +8,6 @@ import type { SkillDoc } from "@/lib/db/types";
 import { SectionHeader } from "@/components/ui/SectionHeader";
 import { TiltCard3D } from "@/components/ui/TiltCard3D";
 import { Section3DReveal } from "@/components/ui/Section3DReveal";
-import { StackFieldCanvas } from "@/components/ui/StackFieldCanvas";
 
 const highlightedLanguageDetails: Record<string, string> = {
   Python: "1+ yr",
@@ -70,7 +69,7 @@ export function ExpertiseSection({ skills }: { skills: SkillDoc[] }) {
         <SectionHeader
           eyebrow="Technical Expertise"
           title="Full-Spectrum Engineering & Security Stack"
-          subtitle="Explore the languages, platforms, and security disciplines behind my work. Hover the signal field, then enter the stack vault to browse the full catalog."
+          subtitle="Explore the languages, platforms, and security disciplines behind my work. One shared interaction canvas runs across the page; enter the stack vault to browse the full catalog."
         />
 
         <div className="mt-12 grid items-stretch gap-8 lg:grid-cols-12">
@@ -78,16 +77,16 @@ export function ExpertiseSection({ skills }: { skills: SkillDoc[] }) {
           <div data-3d-card className="lg:col-span-5">
             <TiltCard3D maxTilt={5} depth={14} className="h-full">
               <div className="glass-panel glass-panel-hover preserve-3d relative min-h-[400px] h-full overflow-hidden rounded-3xl border border-cyan-300/15">
-                <StackFieldCanvas />
+                <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_25%_28%,rgba(34,211,238,0.12),transparent_38%),radial-gradient(ellipse_at_78%_64%,rgba(139,92,246,0.11),transparent_42%),linear-gradient(145deg,rgba(8,17,29,0.92),rgba(8,9,19,0.98))]" />
+                <div aria-hidden="true" className="pointer-events-none absolute inset-0 opacity-[0.18] [background-image:linear-gradient(rgba(148,163,184,0.22)_1px,transparent_1px),linear-gradient(90deg,rgba(148,163,184,0.22)_1px,transparent_1px)] [background-size:32px_32px] [mask-image:radial-gradient(ellipse_at_center,black,transparent_80%)]" />
                 <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-[#050608]/90" />
-
                 <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-between gap-3 p-5">
                   <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-[#080d16]/65 px-3 py-1.5 font-mono text-[10px] uppercase tracking-[0.18em] text-cyan-200 backdrop-blur-md">
                     <span className="h-1.5 w-1.5 rounded-full bg-cyan-300 shadow-[0_0_10px_rgba(103,232,249,0.85)]" />
-                    Signal field · live
+                    Shared page field
                   </span>
                   <span className="rounded-full border border-white/10 bg-black/30 px-3 py-1.5 font-mono text-[10px] uppercase tracking-[0.14em] text-slate-400 backdrop-blur-md">
-                    Cursor-responsive
+                    One canvas · full page
                   </span>
                 </div>
 

@@ -1,20 +1,11 @@
 "use client";
 
 import React, { useEffect, useRef } from "react";
-import dynamic from "next/dynamic";
 import gsap from "gsap";
-import { ScrollTrigger } from "gsap/ScrollTrigger";
-import { ArrowDown, ArrowRight, Download, Move3d, Sparkles } from "lucide-react";
+import { ArrowDown, ArrowRight, Braces, Database, Download, Layers3, ShieldCheck, Sparkles } from "lucide-react";
 import type { HeroContentDoc, SiteSettingsDoc } from "@/lib/db/types";
 import { MagneticButton } from "@/components/ui/MagneticButton";
 import { TiltCard3D } from "@/components/ui/TiltCard3D";
-
-gsap.registerPlugin(ScrollTrigger);
-
-const HeroCanvas = dynamic(
-  () => import("@/components/three/HeroCanvas").then((m) => m.HeroCanvas),
-  { ssr: false }
-);
 
 export function HeroSection({
   hero,
@@ -25,14 +16,11 @@ export function HeroSection({
   settings: SiteSettingsDoc;
   latestVersion?: string;
 }) {
-  const sectionRef = useRef<HTMLElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
-  const scrollProgressRef = useRef(0);
 
   useEffect(() => {
-    const section = sectionRef.current;
     const content = contentRef.current;
-    if (!section || !content) return;
+    if (!content) return;
 
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (reduced) return;
@@ -53,23 +41,13 @@ export function HeroSection({
         }
       );
 
-      ScrollTrigger.create({
-        trigger: section,
-        start: "top top",
-        end: "bottom top",
-        scrub: true,
-        onUpdate: (self) => {
-          scrollProgressRef.current = self.progress;
-        },
-      });
-    }, sectionRef);
+    }, contentRef);
 
     return () => ctx.revert();
   }, []);
 
   return (
     <section
-      ref={sectionRef}
       id="hero"
       className="perspective-1600 relative flex min-h-screen items-center overflow-hidden pt-28 pb-20"
     >
@@ -165,32 +143,43 @@ export function HeroSection({
           </div>
         </div>
 
-        {/* Right: Dedicated Unobstructed Interactive 3D WebGL Viewport */}
+        {/* Right: Interactive stack constellation — the shared page canvas provides the atmosphere. */}
         <div data-hero-reveal className="lg:col-span-6">
-          <div className="holo-border-glow glass-panel relative h-[380px] overflow-hidden rounded-3xl border border-cyan-400/25 sm:h-[480px] lg:h-[520px]">
-            {/* Crisp studio gradient framing matching obsidian-cyan-violet-rose palette */}
-            <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_46%_42%,rgba(0,229,255,0.16),rgba(147,51,234,0.11)_44%,rgba(244,63,94,0.06)_66%,transparent_80%)]" />
-
-            {/* Live Interactive 3D Gyroscope Core */}
-            <div className="relative z-10 h-full w-full cursor-grab active:cursor-grabbing">
-              <HeroCanvas
-                scrollProgressRef={scrollProgressRef}
-                fallbackImageUrl={hero.heroImageUrl}
-                distortion={hero.sceneConfig?.chromeDistortion}
-                particleCount={hero.sceneConfig?.particleCount}
-                rotationSpeed={hero.sceneConfig?.rotationSpeed}
-              />
+          <div className="holo-border-glow glass-panel relative min-h-[380px] overflow-hidden rounded-3xl border border-cyan-400/20 bg-[#070b12]/45 p-5 backdrop-blur-sm sm:min-h-[480px] sm:p-7 lg:min-h-[520px]">
+            <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_44%,rgba(34,211,238,0.1),transparent_42%),linear-gradient(155deg,rgba(147,51,234,0.045),transparent_50%)]" />
+            <div className="relative z-10 flex items-center justify-between gap-3">
+              <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-slate-400">Portfolio / system map</span>
+              <span className="inline-flex items-center gap-2 rounded-full border border-emerald-300/20 bg-emerald-300/[0.06] px-3 py-1.5 font-mono text-[10px] uppercase tracking-wider text-emerald-200">
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-300" />
+                Available
+              </span>
             </div>
 
-            {/* Minimal Corner HUD Label (Zero Obstruction over Center Sculpture) */}
-            <div className="pointer-events-none absolute inset-x-4 bottom-4 z-20 flex flex-wrap items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-black/65 px-3 py-1 text-[11px] font-medium text-slate-200 backdrop-blur-md">
-                <Move3d className="h-3.5 w-3.5 text-cyan-300" />
-                Drag to Spin 3D Core 360°
-              </span>
-              <span className="rounded-full border border-cyan-400/35 bg-cyan-400/10 px-3 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-cyan-300 backdrop-blur-md">
-                WebGL2 · Sculpted Gyro
-              </span>
+            <div className="relative mx-auto mt-8 flex h-[230px] max-w-[430px] items-center justify-center sm:mt-12 sm:h-[285px]">
+              <div aria-hidden="true" className="absolute h-[190px] w-[190px] rounded-full border border-cyan-100/15 sm:h-[250px] sm:w-[250px] motion-safe:animate-[spin_50s_linear_infinite]" />
+              <div aria-hidden="true" className="absolute h-[155px] w-[255px] rotate-[27deg] rounded-[50%] border border-violet-200/20 sm:h-[205px] sm:w-[340px] motion-safe:animate-[spin_68s_linear_infinite_reverse]" />
+              <div aria-hidden="true" className="absolute h-[130px] w-[130px] rounded-full bg-cyan-300/[0.07] blur-2xl sm:h-[170px] sm:w-[170px]" />
+              <div className="relative z-10 flex h-24 w-24 items-center justify-center rounded-[28px] border border-cyan-100/20 bg-[#0b121b]/85 text-cyan-100 shadow-[0_0_70px_rgba(34,211,238,0.16)] backdrop-blur-xl transition duration-500 hover:scale-105 hover:border-cyan-100/50 sm:h-28 sm:w-28">
+                <Braces className="h-10 w-10 sm:h-12 sm:w-12" strokeWidth={1.25} aria-hidden="true" />
+              </div>
+
+              <a href="#expertise" className="absolute left-[2%] top-[16%] inline-flex items-center gap-2 rounded-xl border border-white/10 bg-[#090d15]/85 px-3 py-2 text-xs font-medium text-slate-200 shadow-lg backdrop-blur-xl transition hover:-translate-y-1 hover:border-cyan-300/35 hover:text-cyan-100 sm:left-[5%]">
+                <Layers3 className="h-4 w-4 text-cyan-300" aria-hidden="true" /> Engineering
+              </a>
+              <a href="#projects" className="absolute right-[0%] top-[22%] inline-flex items-center gap-2 rounded-xl border border-white/10 bg-[#090d15]/85 px-3 py-2 text-xs font-medium text-slate-200 shadow-lg backdrop-blur-xl transition hover:-translate-y-1 hover:border-violet-300/35 hover:text-violet-100 sm:right-[3%]">
+                <Database className="h-4 w-4 text-violet-300" aria-hidden="true" /> Products
+              </a>
+              <a href="#expertise" className="absolute bottom-[11%] left-1/2 inline-flex -translate-x-1/2 items-center gap-2 rounded-xl border border-white/10 bg-[#090d15]/85 px-3 py-2 text-xs font-medium text-slate-200 shadow-lg backdrop-blur-xl transition hover:-translate-y-1 hover:border-emerald-300/35 hover:text-emerald-100">
+                <ShieldCheck className="h-4 w-4 text-emerald-300" aria-hidden="true" /> Security by design
+              </a>
+            </div>
+
+            <div className="relative z-10 mt-5 flex flex-wrap items-center justify-center gap-2 border-t border-white/[0.08] pt-4">
+              {["React", "TypeScript", "Node.js", "Python", "Cloud"].map((technology) => (
+                <a key={technology} href="#expertise" className="rounded-full border border-white/[0.09] bg-white/[0.025] px-3 py-1.5 font-mono text-[10px] text-slate-400 transition hover:border-cyan-300/25 hover:bg-cyan-300/[0.06] hover:text-cyan-100">
+                  {technology}
+                </a>
+              ))}
             </div>
           </div>
         </div>

@@ -1,15 +1,9 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import dynamic from "next/dynamic";
 import { ArrowRight, CheckCircle2, ChevronLeft, ChevronRight, Layers } from "lucide-react";
 import type { ServiceDoc } from "@/lib/db/types";
 import { TiltCard3D } from "@/components/ui/TiltCard3D";
-
-const ServicesStageCanvas = dynamic(
-  () => import("@/components/three/ServicesStageCanvas").then((m) => m.ServicesStageCanvas),
-  { ssr: false }
-);
 
 export function ServicesPinnedSection({
   services,
@@ -19,7 +13,6 @@ export function ServicesPinnedSection({
   onRequestService?: (serviceTitle: string) => void;
 }) {
   const containerRef = useRef<HTMLElement>(null);
-  const progressRef = useRef(0);
   const [activeIndex, setActiveIndex] = useState(0);
   const [expandedDetail, setExpandedDetail] = useState(false);
 
@@ -35,8 +28,6 @@ export function ServicesPinnedSection({
       const rect = container.getBoundingClientRect();
       const scrollable = Math.max(rect.height - window.innerHeight, 1);
       const raw = Math.min(Math.max(-rect.top / scrollable, 0), 1);
-      progressRef.current = raw;
-
       const idx = Math.min(
         services.length - 1,
         Math.floor(raw * (services.length - 0.0001))
@@ -241,16 +232,21 @@ export function ServicesPinnedSection({
                     className="absolute inset-0 h-full w-full object-cover opacity-50 transition-opacity duration-500"
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-[#050608] via-transparent to-[#050608]/50" />
-                  <div className="relative z-10 h-full w-full">
-                    <ServicesStageCanvas
-                      activeIndex={activeIndex}
-                      progressRef={progressRef}
-                      fallbackImageUrl={active.imageUrl}
-                    />
+                  <div key={active._id} className="absolute inset-0 z-10 flex flex-col justify-center p-6 sm:p-9">
+                    <div className="inline-flex w-fit items-center gap-2 rounded-full border border-cyan-200/20 bg-black/40 px-3 py-1.5 font-mono text-[10px] uppercase tracking-[0.18em] text-cyan-100 backdrop-blur-md">
+                      <Layers className="h-3.5 w-3.5" aria-hidden="true" />
+                      {active.shortTagline} · {active.numberLabel}
+                    </div>
+                    <h3 className="mt-5 max-w-lg font-display text-3xl font-bold leading-tight text-white drop-shadow sm:text-4xl">
+                      {active.title}
+                    </h3>
+                    <p className="mt-3 max-w-lg text-sm leading-relaxed text-slate-200/85 drop-shadow">
+                      {active.description}
+                    </p>
                   </div>
                   <div className="depth-z-2 pointer-events-none absolute bottom-4 left-4 right-4 z-20 flex items-center justify-between text-xs text-slate-300">
                     <span className="rounded-full border border-white/15 bg-black/65 px-3 py-1 backdrop-blur-md">
-                      Keep scrolling (01→17) or pick a step to morph 3D stage
+                      Scroll or select a service to explore
                     </span>
                     <span className="font-cyber text-cyan-300">{active.numberLabel}</span>
                   </div>
