@@ -37,6 +37,7 @@ const VERTEX_SHADER = /* glsl */ `
   uniform float uScatter;
   uniform float uRipple;
   uniform float uFade;
+  uniform float uReveal;
   uniform float uPixelRatio;
   uniform float uSizeScale;
 
@@ -68,6 +69,17 @@ const VERTEX_SHADER = /* glsl */ `
     float influence = 1.0 - smoothstep(0.0, 1.7, dist);
     pos += normalize(toMouse + vec3(0.0001)) * influence * uMouseStrength * 0.55;
 
+    // Scroll reveal: particles begin as a dispersed cloud and converge into
+    // the actual photographic silhouette as the section enters view.
+    if (uReveal < 0.999) {
+      vec3 revealDir = normalize(vec3(
+        fract(aRandom * 12.9898) - 0.5,
+        fract(aRandom * 78.233) - 0.5,
+        fract(aRandom * 37.719) - 0.5
+      ) + vec3(0.0001));
+      pos += revealDir * (1.0 - uReveal) * 2.2;
+    }
+
     // Scatter burst
     if (uScatter > 0.001) {
       vec3 dir = normalize(vec3(
@@ -84,7 +96,8 @@ const VERTEX_SHADER = /* glsl */ `
 
     vec4 mvPosition = modelViewMatrix * vec4(pos, 1.0);
     gl_PointSize = aSize * uPixelRatio * uSizeScale * (140.0 / -mvPosition.z);
-    vAlpha = 0.92 * uFade;
+    float revealOpacity = mix(0.5, 1.0, smoothstep(0.0, 0.85, uReveal));
+    vAlpha = 0.92 * uFade * revealOpacity;
     gl_Position = projectionMatrix * mvPosition;
   }
 `;
@@ -130,6 +143,7 @@ function PortraitPoints({
   lineGeometry,
   mode,
   scrollProgressRef,
+  revealProgressRef,
   pointerRef,
   scatterRef,
   reducedMotion,
@@ -138,6 +152,7 @@ function PortraitPoints({
   lineGeometry: THREE.BufferGeometry;
   mode: string;
   scrollProgressRef: { current: number };
+  revealProgressRef?: { current: number };
   pointerRef: React.RefObject<PointerState>;
   scatterRef: { current: number };
   reducedMotion: boolean;
@@ -162,11 +177,12 @@ function PortraitPoints({
           uScatter: { value: 0 },
           uRipple: { value: 0 },
           uFade: { value: 1 },
+          uReveal: { value: revealProgressRef ? 0 : 1 },
           uPixelRatio: { value: 1 },
           uSizeScale: { value: 0.045 },
         },
       }),
-    []
+    [revealProgressRef]
   );
 
   const lineMaterial = useMemo(
@@ -194,6 +210,7 @@ function PortraitPoints({
   const state = useRef({
     morph: 0,
     ripple: 0,
+    reveal: revealProgressRef ? 0 : 1,
     mouseStrength: 0,
     time: 0,
     mouseWorld: new THREE.Vector3(0, 0, 0),
@@ -206,7 +223,14 @@ function PortraitPoints({
     const s = state.current;
     const u = material.uniforms;
     u.uPixelRatio.value = gl.getPixelRatio();
-    const scroll = reducedMotion ? 0 : scrollProgressRef.current;
+    const scroll = reducedMotion || revealProgressRef ? 0 : scrollProgressRef.current;
+    const revealTarget = reducedMotion
+      ? 1
+      : revealProgressRef
+        ? THREE.MathUtils.clamp(revealProgressRef.current, 0, 1)
+        : 1;
+    s.reveal = reducedMotion ? revealTarget : THREE.MathUtils.damp(s.reveal, revealTarget, 5.5, delta);
+    u.uReveal.value = s.reveal;
 
     if (!reducedMotion) s.time += delta;
     u.uTime.value = s.time;
@@ -280,11 +304,20 @@ function PortraitPoints({
   );
 }
 
+export interface ParticlePortraitProps {
+  scrollProgressRef: { current: number };
+  /** When supplied, particles assemble from a dispersed silhouette as this scroll ref reaches 1. */
+  revealProgressRef?: { current: number };
+  showModeControls?: boolean;
+  showHints?: boolean;
+}
+
 export function ParticlePortrait({
   scrollProgressRef,
-}: {
-  scrollProgressRef: { current: number };
-}) {
+  revealProgressRef,
+  showModeControls = true,
+  showHints = true,
+}: ParticlePortraitProps) {
   const [isMobile, setIsMobile] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(false);
   const [webglFailed, setWebglFailed] = useState(false);
@@ -344,8 +377,8 @@ export function ParticlePortrait({
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
           src={visualConfig.portraitImage}
-          alt="Temporary placeholder portrait photograph for the particle preview"
-          className="h-full w-full object-cover"
+          alt="Portrait of Indrajeet Kumar"
+          className="h-full w-full object-contain"
         />
         <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-t from-[#07090D]/60 to-transparent" />
       </div>
@@ -355,11 +388,11 @@ export function ParticlePortrait({
   return (
       <div
       ref={containerRef}
-      className="relative h-full w-full touch-none select-none"
+      className={`relative h-full w-full select-none ${revealProgressRef ? "touch-pan-y" : "touch-none"}`}
       onPointerMove={handlePointerMove}
       onPointerLeave={handlePointerLeave}
       role="group"
-      aria-label="Interactive particle portrait with selectable visual modes"
+      aria-label={showModeControls ? "Interactive particle portrait with selectable visual modes" : "Portrait of Indrajeet Kumar forming from animated particles"}
     >
       <Canvas
         dpr={[1, 1.75]}
@@ -373,6 +406,7 @@ export function ParticlePortrait({
             lineGeometry={data.lineGeometry}
             mode={mode}
             scrollProgressRef={scrollProgressRef}
+            revealProgressRef={revealProgressRef}
             pointerRef={pointerRef}
             scatterRef={scatterRef}
             reducedMotion={reducedMotion}
@@ -391,10 +425,12 @@ export function ParticlePortrait({
       )}
 
       {/* Hint */}
-      <div className="pointer-events-none absolute left-4 top-4 flex items-center gap-2 rounded-full border border-white/12 bg-black/50 px-3 py-1.5 text-[11px] font-medium text-slate-200 backdrop-blur-md">
-        <MousePointer2 className="h-3.5 w-3.5 text-cyan-300" aria-hidden="true" />
-        Move cursor · Scroll to transform
-      </div>
+      {showHints && (
+        <div className="pointer-events-none absolute left-4 top-4 flex items-center gap-2 rounded-full border border-white/12 bg-black/50 px-3 py-1.5 text-[11px] font-medium text-slate-200 backdrop-blur-md">
+          <MousePointer2 className="h-3.5 w-3.5 text-cyan-300" aria-hidden="true" />
+          Move cursor · Scroll to transform
+        </div>
+      )}
 
       {/* Particle count */}
       {ready && data && (
@@ -404,7 +440,8 @@ export function ParticlePortrait({
       )}
 
       {/* Mode controls */}
-      <div className="absolute bottom-4 left-1/2 flex -translate-x-1/2 flex-wrap items-center justify-center gap-1.5 rounded-full border border-white/12 bg-black/55 p-1.5 backdrop-blur-md">
+      {showModeControls && (
+        <div className="absolute bottom-4 left-1/2 flex -translate-x-1/2 flex-wrap items-center justify-center gap-1.5 rounded-full border border-white/12 bg-black/55 p-1.5 backdrop-blur-md">
         {PARTICLE_MODES.map((m) => {
           const active = mode === m.id;
           return (
@@ -434,7 +471,8 @@ export function ParticlePortrait({
           <Zap className="h-3.5 w-3.5" aria-hidden="true" />
           Scatter
         </button>
-      </div>
+        </div>
+      )}
     </div>
   );
 }
