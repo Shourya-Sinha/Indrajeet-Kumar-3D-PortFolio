@@ -1,9 +1,9 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
+  ArrowRight,
   CheckCircle2,
   Clock,
   Download,
@@ -22,11 +22,6 @@ import type {
 import { SectionHeader } from "@/components/ui/SectionHeader";
 import { TiltCard3D } from "@/components/ui/TiltCard3D";
 import { Section3DReveal } from "@/components/ui/Section3DReveal";
-
-const ContactPortalCanvas = dynamic(
-  () => import("@/components/three/ContactPortalCanvas").then((m) => m.ContactPortalCanvas),
-  { ssr: false }
-);
 
 export function FreelanceContactSection({
   freelanceServices,
@@ -181,12 +176,28 @@ export function FreelanceContactSection({
           />
 
           <div className="mt-12 grid items-stretch gap-8 lg:grid-cols-12">
-            {/* Left: 3D Portal + Direct Channels */}
+            {/* Left: direct contact invitation + verified channels */}
             <div className="flex flex-col gap-6 lg:col-span-5">
               <div data-3d-card>
-                <TiltCard3D maxTilt={10} depth={22}>
-                  <div className="glass-panel glass-panel-hover relative h-64 overflow-hidden rounded-3xl">
-                    <ContactPortalCanvas />
+                <TiltCard3D maxTilt={6} depth={14}>
+                  <div className="glass-panel glass-panel-hover relative flex min-h-64 flex-col justify-between overflow-hidden rounded-3xl border border-cyan-300/10 p-6 sm:p-7">
+                    <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_85%_20%,rgba(34,211,238,0.12),transparent_40%),linear-gradient(145deg,rgba(11,18,28,0.7),rgba(7,9,15,0.95))]" />
+                    <div className="relative z-10 flex items-center justify-between gap-3">
+                      <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-slate-400">Direct channel</span>
+                      <span className="inline-flex items-center gap-2 rounded-full border border-emerald-300/20 bg-emerald-300/[0.06] px-3 py-1.5 font-mono text-[9px] uppercase tracking-wider text-emerald-200">
+                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-300" /> Open
+                      </span>
+                    </div>
+                    <div className="relative z-10 mt-8">
+                      <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-cyan-200/15 bg-cyan-200/[0.06] text-cyan-200">
+                        <Mail className="h-5 w-5" aria-hidden="true" />
+                      </div>
+                      <h3 className="mt-4 font-display text-2xl font-bold text-white">Start with a clear brief.</h3>
+                      <p className="mt-2 max-w-md text-sm leading-relaxed text-slate-400">Share the challenge, the outcome you need, and the constraints. I’ll follow up through a real contact channel.</p>
+                    </div>
+                    <a href={`mailto:${settings.contactEmail}`} className="relative z-10 mt-5 inline-flex w-fit items-center gap-2 text-sm font-semibold text-cyan-100 transition hover:text-white">
+                      Email directly <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                    </a>
                   </div>
                 </TiltCard3D>
               </div>

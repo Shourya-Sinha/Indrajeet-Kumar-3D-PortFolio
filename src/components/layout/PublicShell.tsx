@@ -1,18 +1,13 @@
 "use client";
 
 import React, { useEffect } from "react";
-import dynamic from "next/dynamic";
 import Lenis from "lenis";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { FuturisticPreloader } from "@/components/ui/FuturisticPreloader";
+import { GlobalInteractionCanvas } from "@/components/ui/GlobalInteractionCanvas";
 
 gsap.registerPlugin(ScrollTrigger);
-
-const AmbientSpaceCanvas = dynamic(
-  () => import("@/components/three/AmbientSpaceCanvas").then((m) => m.AmbientSpaceCanvas),
-  { ssr: false }
-);
 
 export function PublicShell({
   children,
@@ -70,7 +65,7 @@ export function PublicShell({
   return (
     <div className="relative min-h-screen bg-ambient-grid">
       <FuturisticPreloader />
-      <AmbientSpaceCanvas />
+      <GlobalInteractionCanvas />
       <div className="relative z-10">{children}</div>
     </div>
   );

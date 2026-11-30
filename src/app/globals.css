@@ -187,13 +187,13 @@ pre,
 }
 
 .bg-ambient-grid {
+  /* Static light establishes the palette; GlobalInteractionCanvas supplies
+     the shared animated contour field across the public experience. */
   background-image:
-    radial-gradient(circle at 18% 12%, rgba(0, 229, 255, 0.08), transparent 40%),
-    radial-gradient(circle at 82% 24%, rgba(147, 51, 234, 0.08), transparent 42%),
-    radial-gradient(circle at 50% 80%, rgba(244, 63, 94, 0.05), transparent 48%),
-    linear-gradient(to right, rgba(255, 255, 255, 0.025) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
-  background-size: 100% 100%, 100% 100%, 100% 100%, 56px 56px, 56px 56px;
+    radial-gradient(circle at 18% 12%, rgba(0, 229, 255, 0.075), transparent 40%),
+    radial-gradient(circle at 82% 24%, rgba(147, 51, 234, 0.075), transparent 42%),
+    radial-gradient(circle at 50% 80%, rgba(244, 63, 94, 0.035), transparent 48%);
+  background-size: 100% 100%;
 }
 
 /* 3D Keyframe Choreography */

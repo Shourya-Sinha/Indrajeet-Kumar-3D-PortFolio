@@ -1,23 +1,14 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import dynamic from "next/dynamic";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
-import { Briefcase, Calendar, MapPin, Move3d } from "lucide-react";
+import { Briefcase, Calendar, MapPin } from "lucide-react";
 import type { ExperienceDoc } from "@/lib/db/types";
 import { SectionHeader } from "@/components/ui/SectionHeader";
 import { TiltCard3D } from "@/components/ui/TiltCard3D";
 
 gsap.registerPlugin(ScrollTrigger);
-
-const ExperienceGlobeCanvas = dynamic(
-  () =>
-    import("@/components/three/ExperienceGlobeCanvas").then(
-      (m) => m.ExperienceGlobeCanvas
-    ),
-  { ssr: false }
-);
 
 export function ExperienceTimelineSection({
   experiences,
@@ -82,9 +73,9 @@ export function ExperienceTimelineSection({
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="flex flex-wrap items-end justify-between gap-6">
           <SectionHeader
-            eyebrow="Professional Experience · Interactive 3D Globe"
-            title="5+ Years Shipping Production Systems"
-            subtitle="Explore career milestones on an interactive WebGL2 spatial globe — click any orbital node or step marker to spin into that chapter."
+            eyebrow="Professional Experience · Career Timeline"
+            title="Building and Shipping Real Systems"
+            subtitle="Select a milestone to explore the roles, responsibilities, and product work that shaped my engineering practice."
           />
 
           {/* Interactive Top Scrubber Bar (inspired by 3D Cinematic Timeline) */}
@@ -127,29 +118,49 @@ export function ExperienceTimelineSection({
           </div>
         </div>
 
-        {/* Interactive 3D Globe Stage + Floating Milestone Card */}
+        {/* Shared atmosphere + selectable career chapters */}
         <div className="holo-border-glow glass-panel relative mt-12 overflow-hidden rounded-3xl p-4 sm:p-6 lg:p-8">
-          <div className="pointer-events-none absolute -left-24 -top-24 h-72 w-72 rounded-full bg-rose-500/12 blur-[120px]" />
-          <div className="pointer-events-none absolute -bottom-24 right-0 h-80 w-80 rounded-full bg-cyan-500/12 blur-[130px]" />
+          <div className="pointer-events-none absolute -left-24 -top-24 h-72 w-72 rounded-full bg-rose-500/[0.07] blur-[120px]" />
+          <div className="pointer-events-none absolute -bottom-24 right-0 h-80 w-80 rounded-full bg-cyan-500/[0.08] blur-[130px]" />
 
-          <div className="grid items-center gap-8 lg:grid-cols-12">
-            {/* Left/Center: Live Interactive 3D Globe */}
-            <div className="relative h-[340px] sm:h-[420px] lg:col-span-6">
-              <div className="h-full w-full cursor-grab active:cursor-grabbing">
-                <ExperienceGlobeCanvas
-                  count={experiences.length}
-                  activeIndex={activeIdx}
-                  onSelectIndex={setActiveIdx}
-                />
-              </div>
-              <div className="pointer-events-none absolute inset-x-3 bottom-2 flex items-center justify-between">
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-black/70 px-3 py-1 text-[11px] font-medium text-slate-200 backdrop-blur-md">
-                  <Move3d className="h-3.5 w-3.5 text-rose-400" />
-                  Drag Globe · Click Nodes 01–{String(experiences.length).padStart(2, "0")}
-                </span>
-                <span className="rounded-full border border-rose-400/35 bg-rose-500/10 px-3 py-1 font-mono text-[10px] uppercase tracking-wider text-rose-300 backdrop-blur-md">
-                  Orbital Path
-                </span>
+          <div className="grid items-start gap-8 lg:grid-cols-12">
+            <div className="lg:col-span-6">
+              <div className="rounded-2xl border border-white/[0.08] bg-[#070b12]/60 p-4 sm:p-5">
+                <div className="mb-4 flex items-center justify-between gap-3">
+                  <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-slate-400">Career chapters</span>
+                  <span className="font-mono text-[10px] text-rose-300">Select a role</span>
+                </div>
+                <div className="space-y-2">
+                  {experiences.map((experience, index) => {
+                    const selected = index === activeIdx;
+                    return (
+                      <button
+                        key={experience._id}
+                        type="button"
+                        onClick={() => setActiveIdx(index)}
+                        aria-pressed={selected}
+                        className={`group flex w-full items-center gap-3 rounded-xl border p-3 text-left transition duration-300 ${
+                          selected
+                            ? "border-rose-300/25 bg-rose-300/[0.07]"
+                            : "border-transparent bg-white/[0.015] hover:border-white/10 hover:bg-white/[0.035]"
+                        }`}
+                      >
+                        <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border font-mono text-xs transition ${selected ? "border-rose-200/35 bg-rose-400/15 text-rose-100" : "border-white/10 bg-white/[0.03] text-slate-500 group-hover:text-slate-200"}`}>
+                          {String(index + 1).padStart(2, "0")}
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className={`block truncate text-sm font-semibold ${selected ? "text-white" : "text-slate-300"}`}>{experience.role}</span>
+                          <span className="mt-0.5 block truncate text-xs text-slate-500">{experience.company}</span>
+                        </span>
+                        <span className="hidden shrink-0 font-mono text-[10px] text-slate-500 sm:block">{experience.startDate || experience.endDate}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="mt-4 flex items-center gap-2 border-t border-white/[0.07] pt-4 text-[11px] text-slate-500">
+                  <span className="h-1.5 w-1.5 rounded-full bg-rose-300" />
+                  {String(experiences.length).padStart(2, "0")} milestones · detail panel updates on selection
+                </div>
               </div>
             </div>
 
