@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { StudioNavbar } from "./StudioNavbar";
+import { InteractiveDotField } from "@/components/three/InteractiveDotField";
 import { StudioHero } from "./StudioHero";
 import { StudioProjects } from "./StudioProjects";
 import { StudioServices } from "./StudioServices";
@@ -34,6 +35,7 @@ export function StudioPageClient({ data }: { data: StudioPageData }) {
 
   return (
     <div className="hyperiux-site relative min-h-screen bg-[#07090D] text-slate-100">
+      <InteractiveDotField />
       <StudioNavbar />
       <main className="relative z-[2]">
         <StudioHero contact={data.contact} />
