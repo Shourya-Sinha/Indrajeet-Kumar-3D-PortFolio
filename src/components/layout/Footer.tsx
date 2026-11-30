@@ -12,7 +12,7 @@ export function Footer({
   const footerLinks = navigation.filter((n) => n.zone === "footer" && n.isVisible);
 
   return (
-    <footer className="relative border-t border-white/10 bg-[#040507] py-12">
+    <footer className="h-site-footer relative border-t border-white/10 bg-[#040507] py-12">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="flex flex-col justify-between gap-8 md:flex-row md:items-center">
           <div>

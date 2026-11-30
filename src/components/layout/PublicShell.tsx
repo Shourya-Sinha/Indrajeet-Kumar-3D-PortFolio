@@ -4,8 +4,6 @@ import React, { useEffect } from "react";
 import Lenis from "lenis";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
-import { FuturisticPreloader } from "@/components/ui/FuturisticPreloader";
-import { GlobalInteractionCanvas } from "@/components/ui/GlobalInteractionCanvas";
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -63,9 +61,7 @@ export function PublicShell({
   }, [themeConfig]);
 
   return (
-    <div className="relative min-h-screen bg-ambient-grid">
-      <FuturisticPreloader />
-      <GlobalInteractionCanvas />
+    <div className="hyperiux-site relative min-h-screen">
       <div className="relative z-10">{children}</div>
     </div>
   );
