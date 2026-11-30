@@ -179,7 +179,7 @@ function PortraitPoints({
           uFade: { value: 1 },
           uReveal: { value: revealProgressRef ? 0 : 1 },
           uPixelRatio: { value: 1 },
-          uSizeScale: { value: 0.045 },
+          uSizeScale: { value: 0.052 },
         },
       }),
     [revealProgressRef]

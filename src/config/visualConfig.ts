@@ -13,19 +13,20 @@ export const visualConfig = {
 
   /** Pixel sampling settings (offscreen canvas). */
   sampling: {
-    desktopWidth: 300,
-    mobileWidth: 200,
-    stepDesktop: 2,
-    stepMobile: 2,
+    /** About 80k visible portrait samples at full width; mobile keeps a ~35k budget. */
+    desktopWidth: 330,
+    mobileWidth: 220,
+    stepDesktop: 1,
+    stepMobile: 1,
     /** Pixels closer than this (RGB distance 0..1) to the corner background are skipped. */
     backgroundThreshold: 0.1,
     /** Gamma lift applied to sampled colors so dark clothing stays visible. */
-    brightnessLift: 0.82,
+    brightnessLift: 0.78,
   },
 
   /** Particle appearance. */
   particle: {
-    baseSize: 2.4,
+    baseSize: 2.6,
     sizeVariance: 1.5,
     /** Depth displacement from image brightness (subtle 3D approximation). */
     depthStrength: 0.38,
