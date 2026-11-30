@@ -14,7 +14,7 @@ const fireVertex = `
 const fireFragment = `
   precision highp float;
   varying vec2 vUv;
-  uniform float uPointerActive;
+  uniform float uTrailStrength;
   uniform float uTime;
 
   float hash21(vec2 p) {
@@ -31,43 +31,26 @@ const fireFragment = `
                mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x), f.y);
   }
 
-  float fbm(vec2 p) {
-    float value = 0.0;
-    float amplitude = 0.5;
-    for (int i = 0; i < 4; i++) {
-      value += amplitude * noise21(p);
-      p = p * 2.03 + vec2(7.1, 3.7);
-      amplitude *= 0.5;
-    }
-    return value;
-  }
-
   void main() {
     vec2 uv = vUv;
     float t = uTime;
-    vec2 q = (uv - vec2(0.5)) * vec2(1.55, 1.08);
-    float turbulence = fbm(uv * vec2(4.5, 7.0) + vec2(t * 0.10, -t * 0.23));
-    float warp = (turbulence - 0.46) * 0.30;
-    q.x += warp + sin(q.y * 7.0 + t * 0.8) * 0.025;
-    q.y += warp * 0.42;
-
-    float radial = exp(-dot(q * vec2(1.12, 0.92), q * vec2(1.12, 0.92)) * 8.2);
-    float streakNoise = fbm(vec2(q.x * 5.0 + 2.2, q.y * 3.0 - t * 0.36));
-    float flame = radial * (0.58 + streakNoise * 0.78);
-    float tongueA = exp(-abs(q.x + sin(q.y * 5.0 - t * 0.8) * 0.10) * 11.0) * exp(-abs(q.y + 0.13) * 3.4);
-    float tongueB = exp(-abs(q.x - 0.16 + cos(q.y * 6.0 + t * 0.62) * 0.09) * 15.0) * exp(-abs(q.y - 0.12) * 4.1);
-    flame += (tongueA + tongueB) * radial * 0.18;
-
-    float pointerBoost = 0.72 + uPointerActive * 0.4;
-    float heat = clamp(flame * pointerBoost, 0.0, 1.3);
-    vec3 ember = vec3(0.27, 0.025, 0.010);
-    vec3 redOrange = vec3(0.92, 0.105, 0.018);
-    vec3 hotOrange = vec3(1.0, 0.40, 0.10);
-    vec3 paleCore = vec3(1.0, 0.70, 0.36);
-    vec3 color = mix(ember, redOrange, smoothstep(0.04, 0.50, heat));
-    color = mix(color, hotOrange, smoothstep(0.34, 0.90, heat));
-    color = mix(color, paleCore, smoothstep(0.83, 1.18, heat));
-    float alpha = clamp(heat * 0.30 + smoothstep(0.48, 1.12, heat) * 0.12, 0.0, 0.39);
+    float turbulence = noise21(vec2(uv.x * 9.0 - t * 2.8, uv.y * 5.0 + t * 0.7));
+    float centerLine = 0.50 + sin(uv.x * 18.0 - t * 4.0) * 0.025 + (turbulence - 0.5) * 0.09;
+    float distanceToFlame = abs(uv.y - centerLine);
+    float tail = smoothstep(0.02, 0.22, uv.x) * (1.0 - smoothstep(0.78, 1.0, uv.x));
+    float hotCore = exp(-distanceToFlame * distanceToFlame * 300.0) * tail;
+    float emberBody = exp(-distanceToFlame * distanceToFlame * 78.0) * tail;
+    float head = exp(-length((uv - vec2(0.76, 0.50)) * vec2(6.0, 10.0)) * 2.4);
+    float sparks = smoothstep(0.55, 0.95, turbulence) * emberBody * 0.35;
+    float heat = clamp(hotCore * 0.82 + emberBody * 0.42 + head * 0.48 + sparks, 0.0, 1.0);
+    vec3 deepRed = vec3(0.42, 0.025, 0.008);
+    vec3 flameRed = vec3(0.96, 0.12, 0.018);
+    vec3 orange = vec3(1.0, 0.39, 0.08);
+    vec3 whiteHot = vec3(1.0, 0.76, 0.42);
+    vec3 color = mix(deepRed, flameRed, smoothstep(0.04, 0.42, heat));
+    color = mix(color, orange, smoothstep(0.32, 0.75, heat));
+    color = mix(color, whiteHot, smoothstep(0.72, 0.98, heat));
+    float alpha = heat * uTrailStrength * (0.18 + hotCore * 0.34 + head * 0.16);
     gl_FragColor = vec4(color, alpha);
   }
 `;
@@ -90,12 +73,11 @@ const dotVertex = `
     float influence = exp(-distanceToPointer * distanceToPointer * 10.0) * uPointerActive;
     vec2 direction = normalize(delta + vec2(0.0001));
     p += direction * influence * 0.026;
-    p += vec2(sin(uTime * 0.45 + aPhase), cos(uTime * 0.38 + aPhase)) * 0.0012;
     gl_Position = vec4(p, 0.0, 1.0);
-    gl_PointSize = aSize * uPixelRatio * (1.0 + influence * 0.9);
+    gl_PointSize = aSize * uPixelRatio * (1.0 + influence * 0.8);
     vSeed = aSeed;
     vInfluence = influence;
-    vTwinkle = 0.65 + 0.35 * sin(uTime * (0.7 + aSeed) + aPhase);
+    vTwinkle = 0.88 + 0.12 * sin(uTime * (0.7 + aSeed) + aPhase);
   }
 `;
 
@@ -108,12 +90,12 @@ const dotFragment = `
     float radius = length(gl_PointCoord - vec2(0.5));
     float core = 1.0 - smoothstep(0.08, 0.48, radius);
     float halo = 1.0 - smoothstep(0.16, 0.50, radius);
-    vec3 dust = vec3(0.70, 0.69, 0.66);
-    vec3 ember = vec3(1.0, 0.30, 0.09);
-    vec3 color = mix(dust, ember, clamp(vInfluence * 1.35, 0.0, 1.0));
-    float alpha = (0.19 + vSeed * 0.27) * vTwinkle;
-    alpha *= max(core, halo * 0.24);
-    alpha += vInfluence * halo * 0.32;
+    vec3 dust = vec3(0.95, 0.89, 0.82);
+    vec3 ember = vec3(1.0, 0.29, 0.08);
+    vec3 color = mix(dust, ember, clamp(vInfluence * 1.1, 0.0, 1.0));
+    float alpha = (0.42 + vSeed * 0.30) * vTwinkle;
+    alpha *= max(core, halo * 0.32);
+    alpha += vInfluence * halo * 0.42;
     gl_FragColor = vec4(color, alpha);
   }
 `;
@@ -131,12 +113,12 @@ function makeDotGeometry(width: number, height: number) {
   for (let row = 0; row < rows; row += 1) {
     for (let column = 0; column < columns; column += 1) {
       const i = row * columns + column;
-      const x = (column + 0.18 + Math.random() * 0.64) / columns;
-      const y = (row + 0.18 + Math.random() * 0.64) / rows;
+      const x = (column + 0.5) / columns;
+      const y = (row + 0.5) / rows;
       positions[i * 3] = x * 2 - 1;
       positions[i * 3 + 1] = 1 - y * 2;
       positions[i * 3 + 2] = 0;
-      sizes[i] = 0.75 + Math.random() * 1.45;
+      sizes[i] = 1.35 + Math.random() * 1.15;
       seeds[i] = Math.random();
       phases[i] = Math.random() * Math.PI * 2;
     }
@@ -178,13 +160,19 @@ export function InteractiveDotField() {
     camera.position.z = 1;
     const pointer = new THREE.Vector2(0.5, 0.52);
     const targetPointer = new THREE.Vector2(0.5, 0.52);
+    const velocity = new THREE.Vector2();
+    const targetVelocity = new THREE.Vector2();
+    let pointerReady = false;
+    let lastPointerAt = 0;
+    let lastMoveAt = 0;
+    let trailAngle = 0;
     const shared = {
       uPointer: { value: new THREE.Vector2(0, 0) },
       uPointerActive: { value: 0 },
       uTime: { value: 0 },
     };
     const fireUniforms = {
-      uPointerActive: shared.uPointerActive,
+      uTrailStrength: { value: 0 },
       uTime: shared.uTime,
     };
     const fire = new THREE.Mesh(
@@ -234,16 +222,25 @@ export function InteractiveDotField() {
       scene.add(dots);
     };
 
-    let activeUntil = 0;
     const onPointerMove = (event: PointerEvent) => {
       if (reducedMotion) return;
-      targetPointer.set(event.clientX / window.innerWidth, 1 - event.clientY / window.innerHeight);
-      activeUntil = performance.now() + 1600;
-    };
-    const onVisibility = () => {
-      if (document.hidden) return;
-      lastFrame = 0;
-      if (!reducedMotion && !frame) frame = window.requestAnimationFrame(render);
+      const nextX = event.clientX / window.innerWidth;
+      const nextY = 1 - event.clientY / window.innerHeight;
+      const now = performance.now();
+      if (!pointerReady) {
+        pointer.set(nextX, nextY);
+        targetPointer.set(nextX, nextY);
+        pointerReady = true;
+        lastPointerAt = now;
+        lastMoveAt = now;
+        return;
+      }
+      const elapsed = Math.max((now - lastPointerAt) / 1000, 0.008);
+      targetVelocity.set((nextX - targetPointer.x) / elapsed, (nextY - targetPointer.y) / elapsed);
+      targetVelocity.clampLength(0, 3.5);
+      targetPointer.set(nextX, nextY);
+      lastPointerAt = now;
+      lastMoveAt = now;
     };
     let frame = 0;
     let lastFrame = 0;
@@ -259,20 +256,33 @@ export function InteractiveDotField() {
       const delta = lastFrame ? Math.min((now - lastFrame) / 1000, 0.05) : 0.016;
       lastFrame = now;
       if (!reducedMotion) time += delta;
-      pointer.lerp(targetPointer, reducedMotion ? 0 : 0.065);
-      const active = reducedMotion ? 0 : now < activeUntil ? 1 : 0;
-      const pointerNdcX = pointer.x * 2 - 1;
-      const pointerNdcY = pointer.y * 2 - 1;
-      shared.uPointer.value.set(pointerNdcX, pointerNdcY);
-      shared.uPointerActive.value += (active - shared.uPointerActive.value) * (reducedMotion ? 1 : 0.055);
+      pointer.lerp(targetPointer, reducedMotion ? 0 : 0.16);
+      velocity.lerp(targetVelocity, reducedMotion ? 0 : 0.26);
+      targetVelocity.multiplyScalar(reducedMotion ? 0 : 0.78);
+      const speed = velocity.length();
+      const age = pointerReady ? Math.max(0, (now - lastMoveAt - 45) / 1000) : 10;
+      const trail = pointerReady ? Math.min(1, speed * 1.15) * Math.exp(-age * 2.6) : 0;
+      const easing = trail > shared.uPointerActive.value ? 0.24 : 0.11;
+      shared.uPointerActive.value += (trail - shared.uPointerActive.value) * easing;
       shared.uTime.value = time;
-      const idleX = 0.5 + Math.sin(time * 0.19) * 0.17;
-      const idleY = 0.53 + Math.cos(time * 0.16) * 0.12;
-      const glowX = THREE.MathUtils.lerp(idleX, pointer.x, shared.uPointerActive.value);
-      const glowY = THREE.MathUtils.lerp(idleY, pointer.y, shared.uPointerActive.value);
-      fire.position.set((glowX * 2 - 1) * camera.right, glowY * 2 - 1, 0);
+      shared.uPointer.value.set(pointer.x * 2 - 1, pointer.y * 2 - 1);
+      fireUniforms.uTrailStrength.value = shared.uPointerActive.value;
+
+      const worldVelocity = new THREE.Vector2(velocity.x * camera.right, velocity.y);
+      if (worldVelocity.lengthSq() > 0.0008) trailAngle = Math.atan2(worldVelocity.y, worldVelocity.x);
+      const direction = new THREE.Vector2(Math.cos(trailAngle), Math.sin(trailAngle));
+      const cursorWorldX = (pointer.x * 2 - 1) * camera.right;
+      const cursorWorldY = pointer.y * 2 - 1;
+      // Place the hot leading tip at the cursor; the ember tail trails behind it.
+      fire.position.set(cursorWorldX - direction.x * 0.57, cursorWorldY - direction.y * 0.57, 0);
+      fire.rotation.z = trailAngle;
       renderer.render(scene, camera);
       if (!reducedMotion) frame = window.requestAnimationFrame(render);
+    };
+    const onVisibility = () => {
+      if (document.hidden) return;
+      lastFrame = 0;
+      if (!reducedMotion && !frame) frame = window.requestAnimationFrame(render);
     };
 
     window.addEventListener("resize", resize, { passive: true });

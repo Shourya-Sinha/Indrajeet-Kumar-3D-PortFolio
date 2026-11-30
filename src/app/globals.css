@@ -144,10 +144,10 @@ code,pre,.font-mono { font-family: var(--font-mono) !important; }
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.animate-float-3d,.animate-spin-prism,.animate-3d-flip,.animate-scan-beam,.holo-border-glow::before{animation:none!important}*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}.hyperiux-site .h-hero-grid{animation:none}}
 
 /* Shared Three.js ember field: subtle star points with a pointer-following red/orange flame bloom. */
-.hyperiux-site .h-dotfield{position:fixed;inset:0;z-index:0;overflow:hidden;pointer-events:none;opacity:.88;mix-blend-mode:screen}
+.hyperiux-site .h-dotfield{position:fixed;inset:0;z-index:0;overflow:hidden;pointer-events:none;opacity:.98;mix-blend-mode:screen}
 .hyperiux-site .h-dotfield canvas{display:block;width:100%!important;height:100%!important}
-.hyperiux-site .h-dotfield.is-fallback::before{content:"";position:absolute;inset:0;background-image:radial-gradient(circle,rgba(255,236,214,.36) .7px,transparent 1px),radial-gradient(ellipse at 52% 47%,rgba(255,88,33,.22),transparent 20%),radial-gradient(ellipse at 40% 42%,rgba(164,35,12,.16),transparent 36%);background-size:32px 32px,100% 100%,100% 100%;background-position:0 0,center,center}
-.hyperiux-site::before{background:radial-gradient(ellipse at 49% 42%,rgba(126,27,12,.07),transparent 38%),linear-gradient(180deg,#090a0b 0%,#08090a 70%,#0a0b0c 100%)}
+.hyperiux-site .h-dotfield.is-fallback::before{content:"";position:absolute;inset:0;background-image:radial-gradient(circle,rgba(255,236,214,.52) .8px,transparent 1.15px);background-size:32px 32px;background-position:16px 16px}
+.hyperiux-site::before{background:linear-gradient(180deg,#090a0b 0%,#08090a 70%,#0a0b0c 100%)}
 .hyperiux-site main>section[id]{background:transparent!important}
 .hyperiux-site [class*="bg-[#"]{background-color:rgba(12,13,14,.69)!important}
 .hyperiux-site .h-site-footer{background:rgba(9,10,11,.75)!important}
