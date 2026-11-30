@@ -11,12 +11,17 @@ and APIs are fully preserved and reused.
   Experiences. Engineering Intelligent Solutions." headline, dual CTAs,
   "Let's discuss your project" link, and the compact tech line
   (React · Node.js · Java · React Native · Flutter · MongoDB).
-- **3D workstation** (`LaptopScene.tsx`) — A premium laptop built from
-  optimized Three.js primitives with a canvas-textured code-editor screen
-  (sidebar, tabs, syntax-highlighted code, status bar), floating dashboard
-  and terminal panels, soft studio lighting, sparse particles, contact
-  shadows, gentle mouse parallax, and slow drift. Lazy-loaded, DPR-capped,
-  reduced-motion aware, simplified on mobile. No external models/HDRs.
+- **Interactive particle portrait** (`ParticlePortrait.tsx`) — A real
+  photographic placeholder portrait sampled into thousands of colored
+  Three.js points. The custom GPU shader adds subtle depth, cursor repulsion,
+  scatter/reform, scroll-driven morphing, and smooth transitions between
+  Portrait, Structure, Ripples, and Network modes. ScrollTrigger drives the
+  cinematic hero transition; mobile particle sampling is reduced, reduced
+  motion is respected, and an image fallback appears when WebGL is unavailable.
+  Replace `public/images/profile-placeholder.jpg` with your own portrait using
+  the same filename; its path is centralized in `src/config/visualConfig.ts`.
+  The previous `LaptopScene.tsx` remains in the repository but is no longer used
+  as the primary hero visual.
 - **Projects** — Featured + supporting layout using your real CMS project
   data (screenshot, category, tech, Live Demo + GitHub buttons). Clearly
   labelled concept placeholders appear only if the database is empty.
@@ -43,9 +48,13 @@ src/app/studio/page.tsx                 Route + SEO metadata + data loading
 src/components/studio/
   StudioPageClient.tsx                  Page assembly, preloader, cursor glow
   StudioNavbar.tsx                      Sticky glass navigation
-  StudioHero.tsx                        Two-column hero
-  LaptopScene.tsx                       3D laptop workstation (R3F)
+  StudioHero.tsx                        Two-column hero + ScrollTrigger
+  LaptopScene.tsx                       Retained legacy workstation visual
   StudioProjects.tsx                    Project showcase
+src/components/ParticlePortrait.tsx     GPU-shader portrait + mode controls
+src/hooks/useParticlePortrait.ts        Photo sampling + particle geometry
+src/config/visualConfig.ts              Central image path + visual settings
+public/images/profile-placeholder.jpg   Replaceable portrait source
   StudioServices.tsx                    8-service catalog
   StudioAbout.tsx                       About + technology stack
   StudioCertificates.tsx                Certificate gallery + lightbox
@@ -71,6 +80,7 @@ certificates, skills, contact details) is managed from the existing
 - Restrained "studio" palette (deep charcoal, graphite, cyan/violet used
   sparingly) instead of neon-cyber styling, per the brief's anti-gaming
   direction.
-- No stock imagery: project/certificate visuals fall back to generated
-  gradient panels; the 3D scene uses zero external assets.
+- Project/certificate visuals fall back to generated gradient panels; the
+  hero portrait is a separate replaceable photographic asset, not an
+  embedded or shader-generated face.
 - No invented clients, testimonials, revenue, or statistics anywhere.

@@ -1,14 +1,18 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef } from "react";
 import dynamic from "next/dynamic";
 import { motion, useReducedMotion } from "framer-motion";
+import gsap from "gsap";
+import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { ArrowDown, MapPin } from "lucide-react";
 import { PrimaryButton, SecondaryButton } from "./ui";
 import type { StudioContactInfo } from "./data";
 
-const LaptopScene = dynamic(
-  () => import("./LaptopScene").then((m) => m.LaptopScene),
+gsap.registerPlugin(ScrollTrigger);
+
+const ParticlePortrait = dynamic(
+  () => import("@/components/ParticlePortrait").then((m) => m.ParticlePortrait),
   { ssr: false }
 );
 
@@ -16,21 +20,25 @@ const TECH_LINE = ["React", "Node.js", "Java", "React Native", "Flutter", "Mongo
 
 export function StudioHero({ contact }: { contact: StudioContactInfo }) {
   const reduce = useReducedMotion();
-  const [compact, setCompact] = useState(false);
-  const [sceneReady, setSceneReady] = useState(false);
+  const sectionRef = useRef<HTMLElement>(null);
+  const scrollProgressRef = useRef(0);
 
+  // GSAP ScrollTrigger — drives the particle portrait morph + camera dolly
   useEffect(() => {
-    const mq = window.matchMedia("(max-width: 640px)");
-    const update = () => setCompact(mq.matches);
-    update();
-    mq.addEventListener("change", update);
-    return () => mq.removeEventListener("change", update);
-  }, []);
-
-  useEffect(() => {
-    const t = window.setTimeout(() => setSceneReady(true), 250);
-    return () => window.clearTimeout(t);
-  }, []);
+    if (reduce) return;
+    const ctx = gsap.context(() => {
+      ScrollTrigger.create({
+        trigger: sectionRef.current,
+        start: "top top",
+        end: "bottom top",
+        scrub: true,
+        onUpdate: (self) => {
+          scrollProgressRef.current = self.progress;
+        },
+      });
+    }, sectionRef);
+    return () => ctx.revert();
+  }, [reduce]);
 
   const container = {
     hidden: {},
@@ -42,7 +50,7 @@ export function StudioHero({ contact }: { contact: StudioContactInfo }) {
   };
 
   return (
-    <section id="home" className="relative overflow-hidden pt-32 pb-16 sm:pt-36 lg:pt-40 lg:pb-24">
+    <section ref={sectionRef} id="home" className="relative overflow-hidden pt-32 pb-16 sm:pt-36 lg:pt-40 lg:pb-24">
       {/* Ambient background */}
       <div aria-hidden="true" className="pointer-events-none absolute inset-0">
         <div className="absolute -left-40 top-10 h-[28rem] w-[28rem] rounded-full bg-cyan-500/[0.07] blur-[120px]" />
@@ -116,37 +124,21 @@ export function StudioHero({ contact }: { contact: StudioContactInfo }) {
           </motion.div>
         </motion.div>
 
-        {/* Right — 3D workstation */}
+        {/* Right — interactive particle portrait */}
         <motion.div
           initial={{ opacity: 0, scale: reduce ? 1 : 0.96 }}
           animate={{ opacity: 1, scale: 1 }}
           transition={{ duration: 0.8, delay: 0.15, ease: [0.22, 1, 0.36, 1] }}
           className="relative"
         >
-          <div className="relative h-[340px] overflow-hidden rounded-3xl border border-white/10 bg-gradient-to-b from-[#0D1219] to-[#080B10] shadow-[0_30px_80px_rgba(0,0,0,0.55)] sm:h-[440px] lg:h-[520px]">
+          <div className="relative h-[420px] overflow-hidden rounded-3xl border border-white/10 bg-gradient-to-b from-[#0D1219] to-[#080B10] shadow-[0_30px_80px_rgba(0,0,0,0.55)] sm:h-[480px] lg:h-[560px]">
             {/* Studio backdrop glow */}
             <div
               aria-hidden="true"
               className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_38%,rgba(34,211,238,0.10),rgba(139,92,246,0.07)_45%,transparent_72%)]"
             />
-            {sceneReady ? (
-              <div className="absolute inset-0">
-                <LaptopScene compact={compact} />
-              </div>
-            ) : (
-              <div className="absolute inset-0 flex items-center justify-center">
-                <div className="h-10 w-10 animate-spin rounded-full border-2 border-cyan-300/20 border-t-cyan-300" aria-hidden="true" />
-                <span className="sr-only">Loading 3D workstation…</span>
-              </div>
-            )}
-            {/* HUD labels */}
-            <div className="pointer-events-none absolute inset-x-4 bottom-4 z-10 flex flex-wrap items-center justify-between gap-2">
-              <span className="rounded-full border border-white/12 bg-black/55 px-3 py-1 text-[11px] font-medium text-slate-200 backdrop-blur-md">
-                Developer Workstation · Live 3D
-              </span>
-              <span className="rounded-full border border-cyan-300/25 bg-cyan-400/10 px-3 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-cyan-200 backdrop-blur-md">
-                Move your cursor
-              </span>
+            <div className="absolute inset-0">
+              <ParticlePortrait scrollProgressRef={scrollProgressRef} />
             </div>
           </div>
 
@@ -155,8 +147,8 @@ export function StudioHero({ contact }: { contact: StudioContactInfo }) {
             aria-hidden="true"
             className="pointer-events-none absolute -left-4 top-8 hidden rounded-2xl border border-white/10 bg-[#0D1219]/85 px-4 py-3 shadow-xl backdrop-blur-md lg:block"
           >
-            <p className="font-display text-lg font-bold text-cyan-300">5+ Years</p>
-            <p className="text-[11px] text-slate-400">Engineering experience</p>
+            <p className="font-display text-lg font-bold text-cyan-300">Independent</p>
+            <p className="text-[11px] text-slate-400">Technology partner</p>
           </div>
           <div
             aria-hidden="true"
