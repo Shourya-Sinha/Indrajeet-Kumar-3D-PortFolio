@@ -17,8 +17,10 @@ from .core.estop import EmergencyStop
 from .core.events import EventBus
 from .core.metrics import Metrics
 from .core.process import ProcessRunner
+from .providers.manager import ModelManager
+from .providers.router import ModelRouter
 from .security.paths import PathPolicy
-from .security.permissions import PermissionEngine
+from .security.permissions import PermissionEngine, Requester
 from .security.urls import UrlPolicy
 from .tools import files, system, terminal
 from .tools.base import ToolRegistry
@@ -47,10 +49,17 @@ class Jarvis:
         self.loop: asyncio.AbstractEventLoop | None = None
         self._tasks: set[asyncio.Task] = set()
 
+        self.router = ModelRouter(self)
+        self.models = ModelManager(self)
         self.tools = ToolRegistry()
         self.executor = ToolExecutor(self)
         for module in (files, terminal, system):
             self.tools.add(*module.tools())
+
+    @staticmethod
+    def owner() -> Requester:
+        """The owner acting directly in the authenticated control panel."""
+        return Requester("owner", "ui")
 
     def active_project_path(self) -> Path | None:
         project_id = self.settings.current.active_project
@@ -86,5 +95,6 @@ class Jarvis:
             task.cancel()
         await asyncio.gather(*self._tasks, return_exceptions=True)
         self.processes.kill_all()
+        await self.router.close()
         self.audit.log("system", "JARVIS stopped")
         self.db.close()

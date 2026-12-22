@@ -71,3 +71,41 @@ def approve(app):
     yield start
     for task in tasks:
         task.cancel()
+
+
+@pytest.fixture(scope="session")
+def _mock_server():
+    from .mock_providers import MockProviders
+
+    server = MockProviders().start()
+    yield server
+    server.stop()
+
+
+@pytest.fixture
+def mock(_mock_server):
+    _mock_server.reset()
+    return _mock_server
+
+
+@pytest.fixture
+def fleet(app, mock):
+    """Two cloud providers and a local one, all mocked: gemini -> groq-like -> ollama."""
+    for pid in ("gem", "fast"):
+        app.secrets.set(f"provider:{pid}", "good-key-123456")
+    both = ["chat", "coding", "security", "reasoning", "router"]
+    app.settings.update({
+        "routing": {"backoff_base_s": 0.01, "backoff_max_s": 0.1, "inline_wait_s": 0.2},
+        "performance": {"min_free_ram_mb": 0},
+        "providers": [
+            {"id": "gem", "name": "Gem", "kind": "gemini", "base_url": f"{mock.url}/gemini", "tier": "free", "priority": 100, "quota_reset": "pacific"},
+            {"id": "fast", "name": "Fast", "kind": "openai", "base_url": f"{mock.url}/fast/v1", "tier": "free", "priority": 200},
+            {"id": "ollama", "name": "Ollama", "kind": "ollama", "base_url": f"{mock.url}/ollama", "locality": "local", "tier": "local", "priority": 900, "needs_key": False},
+        ],
+        "models": [
+            {"id": "gem/g1", "provider": "gem", "model": "g1", "label": "Gem One", "roles": [*both, "vision"], "priority": 100, "vision": True, "timeout_s": 5},
+            {"id": "fast/f1", "provider": "fast", "model": "f1", "label": "Fast One", "roles": both, "priority": 200, "timeout_s": 5},
+            {"id": "ollama/qwen-test:4b", "provider": "ollama", "model": "qwen-test:4b", "label": "Local", "roles": both, "priority": 900, "timeout_s": 5},
+        ],
+    })  # fmt: skip
+    return mock

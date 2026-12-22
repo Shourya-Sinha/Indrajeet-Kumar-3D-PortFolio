@@ -162,6 +162,9 @@ class PermissionEngine:
         self._grants = [g for g in self._grants if g.expires_at > cutoff]
         return next((g for g in self._grants if g.tool == tool and g.key == key and g.run_id in (None, run_id)), None)
 
+    def has_grant(self, tool: str, key: str, run_id: str | None) -> bool:
+        return self._find_grant(tool, key, run_id) is not None
+
     def grants(self) -> list[dict[str, Any]]:
         cutoff = time.time()
         return [{"tool": g.tool, "key": g.key, "run_id": g.run_id, "expires_at": g.expires_at} for g in self._grants if g.expires_at > cutoff]
