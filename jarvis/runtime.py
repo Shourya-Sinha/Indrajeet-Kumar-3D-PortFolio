@@ -116,6 +116,18 @@ class Jarvis:
         if speak and self.settings.current.voice.speak_replies != "never" and self.settings.current.voice.mode != "off":
             self.voice.say(text)
 
+    async def _warm_up(self) -> None:
+        """Loads the local model that would answer first, so the first answer does not wait for it."""
+        from .providers.types import ProviderError
+
+        chain = self.router.chain("chat", local_only=True)
+        if not chain:
+            return
+        try:
+            await self.models.load_local(chain[0][1].id)
+        except (ProviderError, KeyError) as exc:
+            log.info("the local model was not loaded in advance: %s", exc)
+
     async def _toast(self, title: str, text: str) -> None:
         from .desktop.winsys import toast
 
@@ -157,6 +169,8 @@ class Jarvis:
         self.spawn(self._upkeep(), "upkeep")
         await self.voice.start()
         self.spawn(self.automation.clock(), "workflow clock")
+        if self.settings.current.performance.warm_up_local:
+            self.spawn(self._warm_up(), "warm-up")
         self.audit.log("system", "JARVIS started")
 
     async def stop(self) -> None:

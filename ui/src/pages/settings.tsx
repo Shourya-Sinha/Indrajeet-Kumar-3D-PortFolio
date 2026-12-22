@@ -72,7 +72,7 @@ function VoiceSettings() {
           <Field label="English voice"><Pick value={tts.voice_en} onChange={(x) => change({ tts: { voice_en: x } })} options={[['', 'Automatic'], ...voices('en').map((x: M) => [x.id, `${x.name} (${x.engine})`] as [string, string])]} /></Field>
           <Field label="Hindi voice" hint={voices('hi').length ? '' : 'None is installed. Get one below, or add Hindi in Windows Settings > Time & language > Speech.'}><Pick value={tts.voice_hi} onChange={(x) => change({ tts: { voice_hi: x } })} options={[['', 'Automatic'], ...voices('hi').map((x: M) => [x.id, `${x.name} (${x.engine})`] as [string, string])]} /></Field>
           <Field label={`Speed: ${tts.rate}`}><input type="range" min={0.5} max={2} step={0.05} value={tts.rate ?? 1} onChange={(e) => change({ tts: { rate: Number(e.target.value) } })} /></Field><Field label={`Loudness: ${Math.round((tts.volume ?? 1) * 100)}%`}><input type="range" min={0} max={1} step={0.05} value={tts.volume ?? 1} onChange={(e) => change({ tts: { volume: Number(e.target.value) } })} /></Field></div>
-        {models.tts.runtime ? <div className="list">{models.tts.voices.map((x: M) => modelRow('tts', x, x.label, bytes(x.size)))}</div> : <Note>Natural voices need Piper: pip install "jarvis-desktop[piper]". It has the licence GPL-3.0.</Note>}
+        {models.tts.runtime ? <div className="list">{models.tts.voices.map((x: M) => modelRow('tts', x, x.label, bytes(x.size), x.license))}</div> : <Note>Natural voices need Piper: pip install "jarvis-desktop[piper]". It has the licence GPL-3.0.</Note>}
       </div></Panel>
     </>
   );

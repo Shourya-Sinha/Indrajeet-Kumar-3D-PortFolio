@@ -24,7 +24,7 @@ _NETWORK = {"curl", "wget", "iwr", "irm", "invoke-webrequest", "invoke-restmetho
 class RunParams(Params):
     command: str = Field(description="One command line", min_length=1, max_length=8000)
     folder: str = Field("", description="Working folder; empty uses the open project")
-    timeout_s: float = Field(120, ge=1, le=3600)
+    timeout_s: float | None = Field(None, ge=1, le=3600, description="Only for commands that need longer")
 
 
 def find_shell(choice: str) -> tuple[str, str] | None:
@@ -86,14 +86,15 @@ async def terminal_run(p: RunParams, ctx: ToolContext) -> ToolResult:
     if shell is None:
         raise ToolError(f"The shell '{config.shell}' is not installed.")
     folder = working_folder(app, p.folder)
+    limit = p.timeout_s or config.default_timeout_s
     result = await app.processes.run(
-        shell_argv(*shell, p.command), cwd=str(folder), timeout=p.timeout_s, env=clean_env(config.keep_env, {"GIT_TERMINAL_PROMPT": "0", "GIT_PAGER": "cat", "PAGER": "cat"}),
+        shell_argv(*shell, p.command), cwd=str(folder), timeout=limit, env=clean_env(config.keep_env, {"GIT_TERMINAL_PROMPT": "0", "GIT_PAGER": "cat", "PAGER": "cat"}),
         on_output=ctx.output,
     )  # fmt: skip
     output = app.secrets.redact(result.output.rstrip())
     data = {"exit_code": result.exit_code, "output": output, "folder": str(folder), "shell": shell[0], "truncated": result.truncated}
     if result.timed_out:
-        return ToolResult(f"The command was stopped after {p.timeout_s:.0f} s", f"Stopped after {p.timeout_s:.0f} s.\n{output}", data, ok=False, untrusted="terminal output", private="terminal output")
+        return ToolResult(f"The command was stopped after {limit:.0f} s", f"Stopped after {limit:.0f} s.\n{output}", data, ok=False, untrusted="terminal output", private="terminal output")
     ok = result.exit_code == 0
     summary = "The command finished" if ok else f"The command failed with exit code {result.exit_code}"
     return ToolResult(summary, f"exit code {result.exit_code}\n{output or '(no output)'}", data, ok=ok, untrusted="terminal output", private="terminal output")

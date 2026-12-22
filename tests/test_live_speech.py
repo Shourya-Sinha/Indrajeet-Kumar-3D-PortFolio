@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 
 pytestmark = pytest.mark.live_speech
-MODELS = (("wake", "hey_jarvis_v0.1"), ("stt", "small"), ("tts", "en_GB-alan-medium"), ("tts", "hi_IN-priyamvada-medium"), ("tts", "hi_IN-rohan-medium"))
+MODELS = (("wake", "hey_jarvis_v0.1"), ("stt", "small"), ("tts", "en_GB-northern_english_male-medium"), ("tts", "hi_IN-priyamvada-medium"), ("tts", "hi_IN-rohan-medium"))
 
 
 @pytest.fixture

@@ -130,9 +130,13 @@ class OpenAIAdapter(Adapter):
         yield Done(usage, finish or "stop")
 
     def _read_limits(self, model: str, headers: httpx.Headers) -> None:
-        if (left := headers.get("x-ratelimit-remaining-requests")) and left.isdigit():
-            limit = headers.get("x-ratelimit-limit-requests", "")
-            reset = parse_duration(headers.get("x-ratelimit-reset-requests"))
+        # Some services count "requests" per day, others per minute and name the daily one "requests-day".
+        kind = "requests-day" if "x-ratelimit-remaining-requests-day" in headers else "requests"
+        if (left := headers.get(f"x-ratelimit-remaining-{kind}")) and left.isdigit():
+            limit = headers.get(f"x-ratelimit-limit-{kind}", "")
+            reset = parse_duration(headers.get(f"x-ratelimit-reset-{kind}"))
+            if reset and reset > 1e9:  # a point in time instead of a duration
+                reset -= time.time()
             self.on_quota({"model": model, "remaining": int(left), "limit": int(limit) if limit.isdigit() else None, "reset_at": time.time() + reset if reset else None, "source": "response headers"})
 
     # -- errors -------------------------------------------------------------------------------

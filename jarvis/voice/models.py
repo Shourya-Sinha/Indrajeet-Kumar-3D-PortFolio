@@ -66,7 +66,7 @@ class SpeechModels:
                 "models": [{"id": k, "phrase": v, "installed": self.wake_file(k) is not None} for k, v in cat["wake"]["models"].items()],
             },
             "stt": {"license": cat["stt"]["license"], "runtime": has("faster_whisper"), "sizes": [{**s, "installed": self.stt_folder(s["id"]) is not None} for s in cat["stt"]["sizes"]]},
-            "tts": {"license": cat["tts"]["license"], "runtime": has("piper"), "voices": [{**{k: v[k] for k in ("id", "language", "label", "size")}, "installed": self.voice_file(v["id"]) is not None} for v in cat["tts"]["voices"]]},
+            "tts": {"license": cat["tts"]["license"], "runtime": has("piper"), "voices": [{**{k: v.get(k, "") for k in ("id", "language", "label", "size", "license")}, "installed": self.voice_file(v["id"]) is not None} for v in cat["tts"]["voices"]]},
             "jobs": list(self.jobs.values()),
         }  # fmt: skip
 

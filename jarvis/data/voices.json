@@ -54,15 +54,16 @@
     ]
   },
   "tts": {
-    "license": "piper-tts is GPL-3.0; each voice has its own model card",
+    "license": "piper-tts is GPL-3.0",
     "voices": [
       {
-        "id": "en_GB-alan-medium",
+        "id": "en_GB-northern_english_male-medium",
         "language": "en",
-        "label": "Alan (British English)",
+        "label": "Northern English man",
         "size": 63221984,
-        "sha256": "149984ff0aedb53d9d5a0051f5ce5d0532bca5237d7a8f16ec624d4d98904dd1",
-        "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_GB/alan/medium/en_GB-alan-medium.onnx"
+        "sha256": "41199d55776c142c151e018cf77bea80ca5f01b7b834f81cd781df5b751bf2fb",
+        "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_GB/northern_english_male/medium/en_GB-northern_english_male-medium.onnx",
+        "license": "CC BY-SA 4.0"
       },
       {
         "id": "en_GB-alba-medium",
@@ -70,7 +71,8 @@
         "label": "Alba (Scottish English)",
         "size": 63221984,
         "sha256": "1f9da809b6da1ef4190bb5dd6cce4f4af803274539e9cf9e0693085150bac3d7",
-        "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_GB/alba/medium/en_GB-alba-medium.onnx"
+        "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_GB/alba/medium/en_GB-alba-medium.onnx",
+        "license": "CC BY 4.0"
       },
       {
         "id": "hi_IN-pratham-medium",
@@ -78,7 +80,8 @@
         "label": "Pratham (Hindi)",
         "size": 63516050,
         "sha256": "169964b0871667f6793416d4b35e97357a68ba1ad01df8580c28048989ee7693",
-        "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/hi/hi_IN/pratham/medium/hi_IN-pratham-medium.onnx"
+        "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/hi/hi_IN/pratham/medium/hi_IN-pratham-medium.onnx",
+        "license": "CC BY-NC-SA 4.0, not for commercial use"
       },
       {
         "id": "hi_IN-priyamvada-medium",
@@ -86,7 +89,8 @@
         "label": "Priyamvada (Hindi)",
         "size": 63516050,
         "sha256": "aa63bcf2cd493b55a450f280e23cf77f03afc9af7015e6e5acd43b652f166c88",
-        "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/hi/hi_IN/priyamvada/medium/hi_IN-priyamvada-medium.onnx"
+        "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/hi/hi_IN/priyamvada/medium/hi_IN-priyamvada-medium.onnx",
+        "license": "CC BY-NC-SA 4.0, not for commercial use"
       },
       {
         "id": "hi_IN-rohan-medium",
@@ -94,7 +98,8 @@
         "label": "Rohan (Hindi)",
         "size": 63221984,
         "sha256": "e82106e40596a508ee0fabea75cdcd0386cb2a7df87a26e81aef9b08d79eb592",
-        "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/hi/hi_IN/rohan/medium/hi_IN-rohan-medium.onnx"
+        "url": "https://huggingface.co/rhasspy/piper-voices/resolve/main/hi/hi_IN/rohan/medium/hi_IN-rohan-medium.onnx",
+        "license": "IIT Madras IndicTTS licence"
       }
     ]
   }

@@ -216,6 +216,18 @@ class TestQuotaAndRetries:
         result = await ask(app)
         assert result["used"][-1].model_id == "fast/f1" and fleet.count("g1") == 1 and "you set" in result["used"][-1].reason
 
+    def test_daily_limit_is_not_confused_with_the_one_per_minute(self, app, fleet):
+        """Groq counts x-ratelimit-*-requests per day; SambaNova counts them per minute and has a second set for the day."""
+        import time
+
+        import httpx
+
+        adapter, seen = app.router.adapter(app.settings.current.provider("fast")), []
+        adapter.on_quota = seen.append
+        adapter._read_limits("m", httpx.Headers({"x-ratelimit-limit-requests": "20", "x-ratelimit-remaining-requests": "19", "x-ratelimit-reset-requests": "60", "x-ratelimit-limit-requests-day": "20", "x-ratelimit-remaining-requests-day": "7", "x-ratelimit-reset-requests-day": str(int(time.time()) + 3600)}))
+        adapter._read_limits("m", httpx.Headers({"x-ratelimit-limit-requests": "100", "x-ratelimit-remaining-requests": "42", "x-ratelimit-reset-requests": "2h"}))
+        assert [(q["remaining"], q["limit"]) for q in seen] == [(7, 20), (42, 100)] and all(3000 < q["reset_at"] - time.time() < 7300 for q in seen)
+
     async def test_ledger_and_official_quota(self, app, fleet):
         only(app, "fast/f1")
         await ask(app)

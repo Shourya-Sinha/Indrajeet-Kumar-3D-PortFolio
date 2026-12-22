@@ -224,7 +224,6 @@ class Memory(Section):
     embeddings: bool = True
     max_context_items: int = Field(6, ge=0, le=30)
     max_context_chars: int = Field(2400, ge=0, le=40_000)
-    notes_folder: str = ""
     working_ttl_hours: float = Field(24.0, ge=1, le=720)
 
 
@@ -276,7 +275,6 @@ class Ui(Section):
     compact: bool = False
     desktop_notices: bool = True  # Windows notifications for reminders and finished work
     panels: dict[str, list[str]] = Field(default_factory=dict)
-    hidden_panels: list[str] = Field(default_factory=list)
 
 
 class Settings(Section):
