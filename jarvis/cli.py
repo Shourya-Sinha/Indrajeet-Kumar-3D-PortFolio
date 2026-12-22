@@ -296,6 +296,8 @@ def doctor(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    if sys.stdout is None or sys.stderr is None:  # started from the Start menu, without a console window
+        sys.stdout = sys.stderr = open(os.devnull, "w", encoding="utf-8")
     parser = argparse.ArgumentParser(prog="jarvis", description="Your private assistant on this computer.")
     parser.add_argument("--version", action="version", version=f"JARVIS {__version__}")
     parser.add_argument("--home", help="data folder (default: the usual place for your system)")

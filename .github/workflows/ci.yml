@@ -43,6 +43,47 @@ jobs:
       - if: always()
         run: python .github/report.py windows report.xml
 
+  install:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.12" }
+      - uses: actions/setup-node@v5
+        with: { node-version: "22" }
+      - name: Install as the owner would, start from the Start menu entry, ask, update, uninstall
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          powershell -ExecutionPolicy Bypass -File install.ps1 -Yes -SkipOllama -Extras browser
+          if ($LASTEXITCODE -ne 0) { throw 'install.ps1 failed' }
+          $jarvis = "$env:LOCALAPPDATA\Programs\JARVIS\bin\jarvis.cmd"
+          & $jarvis --version
+          $link = (New-Object -ComObject WScript.Shell).CreateShortcut("$([Environment]::GetFolderPath('Programs'))\JARVIS.lnk")
+          if (-not (Test-Path ($link.IconLocation -split ',')[0])) { throw 'the icon is missing' }
+          # The entry itself, only without opening a browser window on this machine.
+          Start-Process $link.TargetPath -ArgumentList "$($link.Arguments) --no-browser" -WorkingDirectory $link.WorkingDirectory
+          for ($i = 0; $i -lt 90; $i++) { try { $hello = Invoke-RestMethod http://127.0.0.1:8765/api/hello; break } catch { Start-Sleep 1 } }
+          if ($hello.app -ne 'JARVIS') { Get-Content "$env:LOCALAPPDATA\Jarvis\logs\jarvis.log" -Tail 40; throw 'it did not start' }
+          $page = Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8765/
+          if ($page.Content -notmatch 'JARVIS Control Center' -or $page.Content -notmatch '/assets/') { throw 'the control panel is not part of the installation' }
+          $answer = (& $jarvis ask what time is it) -join ' '
+          Write-Host "Answer: $answer"
+          if ($answer -notmatch 'It is \d\d:\d\d') { throw 'it did not answer' }
+          $status = (& $jarvis ask what is my cpu usage) -join ' '
+          Write-Host "Answer: $status"
+          & $jarvis link
+          & $jarvis autostart on; if (-not (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').JARVIS) { throw 'no autostart entry' }
+          & $jarvis autostart off
+          & $jarvis doctor; $global:LASTEXITCODE = 0
+          powershell -ExecutionPolicy Bypass -File install.ps1 -Yes -SkipOllama -Extras browser
+          if ($LASTEXITCODE -ne 0) { throw 'the update failed' }
+          powershell -ExecutionPolicy Bypass -File uninstall.ps1
+          if (Test-Path "$env:LOCALAPPDATA\Programs\JARVIS") { throw 'files were left behind' }
+          if (-not (Test-Path "$env:LOCALAPPDATA\Jarvis\jarvis.db")) { throw 'the data of the owner is gone' }
+          Write-Host "::notice title=install::installed, started from the Start menu entry, answered: $answer; updated; uninstalled; data kept"
+
   scanners:
     runs-on: ubuntu-latest
     timeout-minutes: 30
