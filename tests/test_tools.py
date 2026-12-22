@@ -249,3 +249,16 @@ class TestSystem:
 
         a = tool.assess(tool.params(action="shutdown"), ToolContext(app, AGENT, "c"))
         assert a.level is Level.CRITICAL and a.confirm_phrase == "shutdown" and "30 s" in a.summary
+
+
+async def test_live_output_is_masked_even_when_a_secret_arrives_in_two_pieces(app):
+    from jarvis.tools.executor import LiveOutput
+
+    sub = app.bus.subscribe("tool.output")
+    live = LiveOutput(app, "call_1", "run_1")
+    live("token gsk_abcdefghij")
+    live("klmnopqrstuvwxyz0123\nnext ")
+    live("line")
+    live.flush()
+    shown = "".join([(await sub.get()).data["text"] for _ in range(2)])
+    assert shown == "token [redacted]\nnext line"

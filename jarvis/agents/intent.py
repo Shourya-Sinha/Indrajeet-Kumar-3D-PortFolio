@@ -362,7 +362,7 @@ def _open(m):
     return open_step(m[1])
 
 
-_NEGATED = re.compile(r"\b(?:don't|do not|dont|never|mat|nahi|nahin|mत)\b|(?:^|\s)(?:मत|नहीं)(?:\s|$)")
+_NEGATED = re.compile(r"\b(?:don't|do not|dont|never(?! ?mind)|mat|nahi|nahin|mत)\b|(?:^|\s)(?:मत|नहीं)(?:\s|$)")
 _SPLIT = re.compile(r"\s*(?:,\s*)?(?:\band then\b|\bthen\b|\band\b|\baur phir\b|\baur\b|\bphir\b|और फिर|\sऔर\s|\sफिर\s)\s*")
 
 

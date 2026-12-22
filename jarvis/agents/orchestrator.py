@@ -238,6 +238,7 @@ class Orchestrator:
     async def _direct(self, run: RunState, intent: Intent) -> None:
         """Commands the rules understood. Permissions apply exactly as for any other call."""
         replies = []
+        run.scratch["run"] = run
         for step in intent.steps:
             run.tool_calls += 1
             result = await self._app.executor.execute(step.tool, step.args, run.who, scratch=run.scratch)

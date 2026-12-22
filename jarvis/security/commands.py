@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass
 
 from .levels import Level
-from .paths import PathPolicy
+from .paths import PathPolicy, is_network_path
 
 # Never run, whoever asks. The owner can still do these by hand.
 _FORBIDDEN: list[tuple[re.Pattern[str], str]] = [
@@ -141,6 +141,9 @@ def classify(command: str, paths: PathPolicy) -> CommandVerdict:
     for pattern, why in _CRITICAL:
         if pattern.search(text):
             return CommandVerdict(Level.CRITICAL, why, first)
+    pieces = (piece for word in tokens(text) for piece in re.split(r"[=<>@,;]+", word))
+    if any(re.match(r"[\\/]{2}[\w?.-]+[\\/]", piece) and is_network_path(piece) for piece in pieces):
+        return CommandVerdict(Level.ELEVATED, "opens a network folder, which signs in to that server with your Windows account", first)
 
     nested = bool(re.search(r"\$\(|`|<\(|\{", text))
     redirect = bool(re.search(r"(?<![0-9&=-])>{1,2}(?!&)", re.sub(r"\"[^\"]*\"|'[^']*'|2>&1|[12]?>\s*(?:/dev/null|\$null|nul)\b", "", text)))

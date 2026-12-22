@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -19,6 +20,7 @@ from .core.estop import EmergencyStop
 from .core.events import EventBus
 from .core.metrics import Metrics
 from .core.process import ProcessRunner
+from .desktop.service import Desktop
 from .memory.documents import DocumentIndex
 from .memory.store import MemoryStore
 from .providers.manager import ModelManager
@@ -26,7 +28,7 @@ from .providers.router import ModelRouter
 from .security.paths import PathPolicy
 from .security.permissions import PermissionEngine, Requester
 from .security.urls import UrlPolicy
-from .tools import control, files, memory, system, terminal
+from .tools import control, desktop, files, memory, system, terminal
 from .tools.base import ToolRegistry
 from .tools.executor import ToolExecutor
 
@@ -57,9 +59,11 @@ class Jarvis:
         self.models = ModelManager(self)
         self.memory = MemoryStore(self)
         self.documents = DocumentIndex(self)
+        self.desktop = Desktop(self)
+        self.look_cache: dict[str, tuple[float, str]] = {}  # answers about screenshots, by picture and question
         self.tools = ToolRegistry()
         self.executor = ToolExecutor(self)
-        for module in (files, terminal, system, memory, control):
+        for module in (files, terminal, system, desktop, memory, control):
             self.tools.add(*module.tools())
         self.orchestrator = Orchestrator(self)
 
@@ -102,6 +106,10 @@ class Jarvis:
     async def start(self) -> None:
         self.loop = asyncio.get_running_loop()
         self.bus.bind(self.loop)
+        if sys.platform == "win32":
+            from .desktop.windows import make_dpi_aware
+
+            make_dpi_aware()  # before this process creates any window
         self.spawn(self.monitor.run(), "system monitor")
         self.spawn(self._upkeep(), "upkeep")
         self.audit.log("system", "JARVIS started")
@@ -114,6 +122,7 @@ class Jarvis:
             task.cancel()
         await asyncio.gather(*self._tasks, return_exceptions=True)
         self.processes.kill_all()
+        self.desktop.close()
         await self.router.close()
         self.audit.log("system", "JARVIS stopped")
         self.db.close()

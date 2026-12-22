@@ -28,6 +28,26 @@ if TYPE_CHECKING:
 log = logging.getLogger("jarvis.tools")
 
 
+class LiveOutput:
+    """Sends live output line by line, so a secret split over two chunks is still masked."""
+
+    def __init__(self, app: Jarvis, call_id: str, run_id: str | None) -> None:
+        self._app, self._call_id, self._run_id, self._rest = app, call_id, run_id, ""
+
+    def __call__(self, text: str) -> None:
+        lines, _, self._rest = (self._rest + text).rpartition("\n")
+        if lines or "\n" in text:
+            self._send(lines + "\n")
+
+    def flush(self) -> None:
+        if self._rest:
+            self._send(self._rest)
+            self._rest = ""
+
+    def _send(self, text: str) -> None:
+        self._app.bus.publish("tool.output", call_id=self._call_id, run_id=self._run_id, text=self._app.secrets.redact(text))
+
+
 class ToolExecutor:
     def __init__(self, app: Jarvis) -> None:
         self._app = app
@@ -66,7 +86,7 @@ class ToolExecutor:
                 return self._refuse(call_id, tool_id, who, "unavailable", why, started, tool)
 
         ctx = ToolContext(app, who, call_id, scratch=scratch if scratch is not None else {})
-        ctx.output = lambda text: app.bus.publish("tool.output", call_id=call_id, run_id=who.run_id, text=text)
+        ctx.output = live = LiveOutput(app, call_id, who.run_id)
         clean_args = params.model_dump(mode="json")
         digest = digest_of(tool_id, clean_args)
         try:
@@ -137,6 +157,7 @@ class ToolExecutor:
             status, result = "failed", ToolResult(f"{tool.name} failed: {type(exc).__name__}: {exc}", ok=False)
         finally:
             self._active.pop(call_id, None)
+            live.flush()
         return self._finish(tool, call_id, who, assessment, status, result, began)
 
     @staticmethod

@@ -45,7 +45,11 @@ class UrlPolicy:
         text = url.strip()
         if "://" not in text:
             text = "https://" + text
-        parts = urlsplit(text)
+        try:
+            parts = urlsplit(text)
+            _ = parts.port  # raises for "javascript:alert(1)" and the like
+        except ValueError:
+            raise PolicyDenied(f"'{url[:80]}' is not a web address.") from None
         if parts.scheme not in ("http", "https"):
             raise PolicyDenied(f"Only http and https addresses are allowed, not {parts.scheme}:")
         if not parts.hostname:

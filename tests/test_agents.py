@@ -6,6 +6,7 @@ import json
 import pytest
 
 from jarvis.agents.definitions import AGENTS
+from jarvis.providers.types import estimate_tokens
 
 
 async def finish(app, text, **kw):
@@ -216,8 +217,10 @@ class TestSafety:
         assert "declined" in done["text"] and "FAILED" in str(fleet.requests[-1]["body"]) and not (app.work / "x.txt").exists()
 
     @pytest.mark.parametrize("agent", [a for a in AGENTS.values() if a.tools])
-    def test_agent_tool_sets_are_small(self, agent):
-        assert len(agent.tools) <= 14
+    def test_tool_descriptions_fit_a_small_local_model(self, app, agent):
+        """An 8K context has to hold these plus the conversation, so each agent gets at most 1,800 tokens of tools."""
+        specs = [t for tid in agent.tools if (t := app.tools.get(tid))]
+        assert sum(estimate_tokens(t.description + json.dumps(t.input_schema())) for t in specs) <= 1800
 
 
 class TestSummaries:

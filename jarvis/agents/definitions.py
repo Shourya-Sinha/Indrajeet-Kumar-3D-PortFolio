@@ -40,9 +40,9 @@ AGENTS: dict[str, Agent] = {
         Agent("router", "Intent Router", "Turns a sentence into a command or picks the right agent. Uses rules first, a small model when unsure.", "router", "", ()),
         Agent(
             "desktop", "Desktop Agent", "Works with windows, apps, mouse and keyboard.", "chat",
-            "Work in small steps: look with screen_read, act once, then check the result with screen_read before the next action. Prefer ui_click by name over coordinates. "
+            "Work in small steps: look with screen_read, act once, then check the result with screen_read before the next action. Prefer ui_click by name over coordinates. For an icon without a name use screen_locate. "
             "Coordinates are only valid for the snapshot they came from. If something unexpected is on screen, stop and tell the owner.",
-            ("screen_read", "ui_click", "type_text", "press_keys", "scroll", "mouse", "app_open", "path_open", "web_open", "window_list", "window_control", "screen_look", "clipboard", "annotate"), 20,
+            ("screen_read", "ui_click", "type_text", "press_keys", "scroll", "mouse", "app_open", "path_open", "web_open", "window_list", "window_control", "text_select", "screen_look", "screen_locate", "clipboard", "annotate"), 20,
         ),
         Agent("voice", "Voice Agent", "Listens, transcribes and speaks. Passes every request to the same orchestrator as text.", "chat", "", ()),
         Agent(

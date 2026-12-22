@@ -25,6 +25,15 @@ def is_within(path: Path, root: Path) -> bool:
         return False
 
 
+def is_network_path(raw: str) -> bool:
+    """\\\\server\\share in any spelling. Merely looking at such a path makes Windows sign in to that server,
+    so it has to be recognized from the text alone."""
+    text = raw.strip().strip("\"'").replace("/", "\\")
+    if text.startswith(("\\\\?\\", "\\\\.\\")):  # \\?\C:\... is local, \\?\UNC\server is not
+        return not re.match(r"[a-zA-Z]:", text[4:])
+    return text.startswith("\\\\")
+
+
 class PathPolicy:
     def __init__(self, settings: Callable[[], Settings], protected: Path) -> None:
         self._settings = settings
@@ -58,8 +67,10 @@ class PathPolicy:
         text = raw.strip().strip('"')
         if not text or "\x00" in text:
             raise PolicyDenied("The path is empty or not valid.")
+        if is_network_path(text) and not self._known_share(text):
+            raise PolicyDenied("Network folders are only opened when you authorized them in Settings > Files.")
         if os.name == "nt":
-            if ":" in text[2:]:
+            if ":" in text[2:] and not text.startswith("\\\\?\\"):
                 raise PolicyDenied("Alternate data streams are not allowed.")
             if any(part.split(".")[0].lower() in _WIN_DEVICES for part in re.split(r"[\\/]+", text)):
                 raise PolicyDenied("Windows device names are not allowed.")
@@ -70,6 +81,16 @@ class PathPolicy:
             return path.resolve()
         except (OSError, RuntimeError) as exc:
             raise PolicyDenied(f"The path cannot be resolved: {exc}") from exc
+
+    def _known_share(self, text: str) -> bool:
+        """Compared as text on purpose: resolving the path would already contact the server."""
+        wanted = [p for p in re.split(r"[\\/]+", text.lower()) if p not in ("", "?", ".", "unc")][:2]
+        for root in self._settings().files.roots:
+            if is_network_path(root.path):
+                known = [p for p in re.split(r"[\\/]+", root.path.lower()) if p not in ("", "?", ".", "unc")][:2]
+                if len(wanted) == 2 and wanted == known:
+                    return True
+        return False
 
     def check(self, raw: str, mode: str = "read", base: Path | None = None) -> Path:
         path = self.resolve(raw, base)

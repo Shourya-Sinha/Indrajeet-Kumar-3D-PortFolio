@@ -5,38 +5,32 @@ on:
   pull_request:
 permissions:
   contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
-  windows-probe:
-    runs-on: windows-latest
-    timeout-minutes: 10
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
-      - name: probe
-        shell: python
-        run: |
-          import ctypes, subprocess, sys, platform, time, os
-          def note(t): print("::notice title=probe::" + t.replace("\n", "%0A")[:3800])
-          u = ctypes.windll.user32
-          fg = u.GetForegroundWindow()
-          out = [platform.platform(), sys.version, f"foreground={fg}", f"screen={u.GetSystemMetrics(0)}x{u.GetSystemMetrics(1)}"]
-          p = subprocess.Popen(["notepad.exe"]); time.sleep(4)
-          titles = []
-          CB = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
-          def cb(h, l):
-              if u.IsWindowVisible(h):
-                  b = ctypes.create_unicode_buffer(256); u.GetWindowTextW(h, b, 256)
-                  if b.value: titles.append(b.value)
-              return True
-          u.EnumWindows(CB(cb), 0)
-          out.append("windows=" + " | ".join(titles))
-          for name, cmd in {
-              "voices": "Add-Type -AssemblyName System.Speech; (New-Object System.Speech.Synthesis.SpeechSynthesizer).GetInstalledVoices().VoiceInfo.Name -join ','",
-              "startapps": "(Get-StartApps | Select -First 12 | % { $_.Name + '=' + $_.AppID }) -join ' | '",
-              "ps": "$PSVersionTable.PSVersion.ToString()",
-              "edge": "Test-Path 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'",
-              "audio": "(Get-CimInstance Win32_SoundDevice | % Name) -join ','",
-              "pythons": "py -0p 2>&1 | Out-String",
-          }.items():
-              r = subprocess.run(["powershell", "-NoProfile", "-Command", cmd], capture_output=True, text=True)
-              out.append(f"{name}: {r.stdout.strip()[:600]} {r.stderr.strip()[:200]}")
-          note("\n".join(out))
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: pyproject.toml }
+      - run: pip install -e ".[browser,dev]" yara-python semgrep
+      - run: ruff check jarvis tests
+      - run: python -m pytest --junitxml=report.xml
+      - if: always()
+        run: python .github/report.py linux report.xml
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env: { JARVIS_LIVE_DESKTOP: "1", PYTHONUTF8: "1" }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: pyproject.toml }
+      - run: pip install -e ".[voice,browser,dev]" yara-python
+      - run: python -m pytest --junitxml=report.xml
+      - if: always()
+        run: python .github/report.py windows report.xml

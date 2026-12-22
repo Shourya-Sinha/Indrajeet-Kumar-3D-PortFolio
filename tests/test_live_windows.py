@@ -1,0 +1,244 @@
+"""Drives a real Windows desktop: real programs, real mouse and keyboard, real UI Automation.
+
+Runs in CI on a Windows machine. On your own computer set JARVIS_LIVE_DESKTOP=1 and leave the mouse
+alone for a minute.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import subprocess
+import sys
+import textwrap
+import time
+from pathlib import Path
+
+import pytest
+
+from jarvis.security.permissions import Requester
+
+pytestmark = pytest.mark.live_desktop
+
+FORM = r"""
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+[System.Windows.Forms.Application]::EnableVisualStyles()
+$f = New-Object Windows.Forms.Form; $f.Text = 'Jarvis Test Form'; $f.Size = '520,420'; $f.StartPosition = 'CenterScreen'; $f.TopMost = $true
+function Add($type, $text, $x, $y, $w, $h) { $c = New-Object "Windows.Forms.$type"; $c.Text = $text; $c.SetBounds($x, $y, $w, $h); $c.AccessibleName = $text; $f.Controls.Add($c); $c }
+$label = Add 'Label' 'Waiting' 20 20 300 24
+$go = Add 'Button' 'Press me' 20 60 120 32; $go.Add_Click({ $label.Text = 'Pressed'; $label.AccessibleName = 'Pressed' })
+$a = Add 'Button' 'Save' 20 110 120 32; $b = Add 'Button' 'Save' 160 110 120 32
+$off = Add 'Button' 'Locked' 300 110 120 32; $off.Enabled = $false
+$check = Add 'CheckBox' 'Remember me' 20 160 160 24
+$name = Add 'TextBox' '' 20 200 300 24; $name.AccessibleName = 'Full name'
+$secret = Add 'TextBox' '' 20 240 300 24; $secret.AccessibleName = 'Password'; $secret.UseSystemPasswordChar = $true; $secret.Text = 'hunter2'
+$list = Add 'ListBox' '' 340 160 140 160; $list.AccessibleName = 'Items'; 1..60 | % { [void]$list.Items.Add("Item $_") }
+$f.Add_Shown({ $f.Activate() })
+[void]$f.ShowDialog()
+"""
+
+
+@pytest.fixture
+async def use(app):
+    scratch: dict = {}
+
+    async def call(tool, **args):
+        return await app.executor.execute(tool, args, Requester("agent:desktop", run_id="live"), scratch=scratch)
+
+    yield call
+
+
+async def window(app, title, seconds=20):
+    for _ in range(int(seconds * 5)):
+        found = [w for w in await app.desktop.run(app.desktop.windows) if title.lower() in w.title.lower()]
+        if found:
+            return found[0]
+        await asyncio.sleep(0.2)
+    raise AssertionError(f"no window '{title}'; open: {[w.title for w in await app.desktop.run(app.desktop.windows)]}")
+
+
+@pytest.fixture
+async def form(app, tmp_path):
+    script = tmp_path / "form.ps1"
+    script.write_text(FORM, encoding="utf-8")
+    process = subprocess.Popen(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-STA", "-WindowStyle", "Hidden", "-File", str(script)])
+    yield await window(app, "Jarvis Test Form", 40)
+    process.kill()
+    process.wait(10)
+
+
+class TestForm:
+    async def test_reads_controls(self, use, form):
+        result = await use("screen_read", window="Jarvis Test Form")
+        assert result.ok, result.summary
+        for text in ("button 'Press me'", "checkbox 'Remember me'", "text field 'Full name'", "[disabled]", "(password, hidden)"):
+            assert text in result.content, result.content
+        assert "hunter2" not in result.content
+
+    async def test_click_by_name_really_clicks(self, use, form):
+        result = await use("ui_click", name="press me", window="Jarvis Test Form")
+        assert result.ok, result.summary
+        assert "Pressed" in (await use("screen_read", window="Jarvis Test Form")).content
+
+    async def test_two_controls_with_one_name(self, use, form):
+        result = await use("ui_click", name="Save", window="Jarvis Test Form")
+        assert not result.ok and "2 controls match" in result.summary, result.summary
+
+    async def test_checkbox(self, use, form):
+        result = await use("ui_click", name="Remember me", window="Jarvis Test Form")
+        assert "now checked" in result.content, result.content
+
+    async def test_disabled_button(self, use, form):
+        assert "greyed out" in (await use("ui_click", name="Locked", window="Jarvis Test Form")).summary
+
+    async def test_typing_into_a_named_field_in_three_scripts(self, use, form):
+        text = "Indrajeet इंद्रजीत 😀"
+        result = await use("type_text", text=text, into="Full name", window="Jarvis Test Form")
+        assert result.ok, result.summary
+        assert text in (await use("screen_read", window="Jarvis Test Form")).content
+
+    async def test_password_field_is_refused(self, use, form):
+        result = await use("type_text", text="abc", into="Password", window="Jarvis Test Form")
+        assert not result.ok and "never handles passwords" in result.summary
+
+    async def test_scrolling_a_list(self, app, use, form):
+        read = await use("screen_read", window="Jarvis Test Form")
+        spot = next(line for line in read.content.splitlines() if "'Item 1'" in line).rsplit("@", 1)[1]
+        x, y = map(int, spot.split(","))
+        assert (await use("mouse", action="move", x=x, y=y)).ok
+        assert (await use("scroll", direction="down", amount=10, window="Jarvis Test Form")).ok
+        assert "'Item 1'" not in (await use("screen_read", window="Jarvis Test Form")).content
+
+    async def test_window_states(self, use, form, app):
+        for action, state in (("minimize", "minimized"), ("restore", "normal"), ("maximize", "maximized")):
+            result = await use("window_control", action=action, window="Jarvis Test Form")
+            assert result.ok, result.summary
+            assert (await window(app, "Jarvis Test Form")).state == state
+        assert (await use("window_control", action="close", window="Jarvis Test Form")).ok
+        assert "Jarvis Test Form" not in (await use("window_list")).content
+
+    async def test_mark_on_screen_lets_clicks_through(self, app, use, form):
+        import ctypes
+        from ctypes import wintypes
+
+        assert (await use("annotate", target="Press me", window="Jarvis Test Form", text="Click here", seconds=4)).ok
+        await asyncio.sleep(2)
+        assert app.processes.live, "the mark ended early"
+        x, y = form.rect.center
+        under = ctypes.windll.user32.GetAncestor(ctypes.windll.user32.WindowFromPoint(wintypes.POINT(x, y)), 2)
+        assert under == form.handle
+
+
+class TestNotepad:
+    async def test_write_copy_save_and_close(self, app, use, tmp_path):
+        """The everyday chain: open a program by name, type, use a menu and a dialog, check the file."""
+        opened = await use("app_open", name="Notepad")
+        assert opened.ok, opened.summary
+        try:
+            await window(app, "notepad")
+            text = "Hello from JARVIS. नमस्ते दुनिया."
+            typed = await use("type_text", text=text, window="notepad")
+            assert typed.ok, typed.summary
+            read = await use("screen_read", window="notepad")
+            assert text in read.content, read.content
+
+            assert (await use("press_keys", keys="ctrl+a", window="notepad")).ok
+            assert (await use("press_keys", keys="ctrl+c", window="notepad")).ok
+            assert text in (await use("clipboard", action="read")).content
+
+            seen = await use("screen_read", window="notepad", recognize="always")
+            assert "Hello from JARVIS" in seen.content, seen.content
+
+            assert not (await use("window_control", action="close", window="notepad")).ok  # it asks to save first
+            await use("press_keys", keys="escape")
+
+            target = tmp_path / "note from jarvis.txt"
+            assert (await use("press_keys", keys="ctrl+s", window="notepad")).ok
+            await asyncio.sleep(2)
+            assert (await use("type_text", text=str(target), replace=True, submit=True, window="notepad")).ok
+            for _ in range(50):
+                if target.exists() and target.stat().st_size:
+                    break
+                await asyncio.sleep(0.1)
+            assert text in target.read_text(encoding="utf-8")
+            closed = await use("window_control", action="close", window="note from jarvis")
+            assert closed.ok, closed.summary
+        finally:
+            subprocess.run(["taskkill", "/f", "/im", "notepad.exe"], capture_output=True)
+
+
+class TestSeeing:
+    async def test_program_without_controls_is_read_by_text_recognition(self, app, use, tmp_path):
+        script = tmp_path / "canvas.py"
+        script.write_text(textwrap.dedent('''
+            import ctypes, tkinter as tk
+            ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
+            root = tk.Tk(); root.title("Canvas Program"); root.geometry("600x300+120+120"); root.attributes("-topmost", True)
+            canvas = tk.Canvas(root, bg="white"); canvas.pack(fill="both", expand=True)
+            canvas.create_text(150, 60, text="Start Game", font=("Segoe UI", 22))
+            canvas.create_text(150, 160, text="Options", font=("Segoe UI", 22))
+            canvas.bind("<Button-1>", lambda e: root.title("Canvas Program clicked " + ("start" if e.y < 110 else "options")))
+            root.mainloop()
+        '''))
+        process = subprocess.Popen([sys.executable, str(script)])
+        try:
+            await window(app, "Canvas Program")
+            await asyncio.sleep(1)
+            clicked = await use("ui_click", name="Options", window="Canvas Program")
+            assert clicked.ok, clicked.summary
+            await window(app, "clicked options", 5)
+        finally:
+            process.kill()
+
+    async def test_screenshot(self, app, use, form):
+        result = await use("screen_capture", window="Jarvis Test Form")
+        assert result.ok, result.summary
+        from PIL import Image
+
+        image = Image.open(app.paths.captures / result.data["capture"])
+        assert image.width > 300 and len(image.convert("L").getcolors(256) or range(300)) > 5
+
+
+class TestSystem:
+    async def test_powershell(self, app, use):
+        result = await use("terminal_run", command="Write-Output 'नमस्ते'; Get-Location | Select-Object -ExpandProperty Path")
+        assert result.ok and "नमस्ते" in result.content and str(app.work) in result.content, result.content
+
+    async def test_powershell_failure_is_reported(self, app, approve):
+        approve(True)
+        result = await app.executor.execute("terminal_run", {"command": "python -c \"import sys; print('bad'); sys.exit(3)\""}, Requester("agent:coding", run_id="live"))
+        assert not result.ok and "3" in result.summary and "bad" in result.content
+
+    async def test_timeout_ends_the_whole_process_tree(self, app, approve):
+        import psutil
+
+        approve(True)
+        started = time.monotonic()
+        code = "import subprocess, sys, time; subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(77)']); time.sleep(77)"
+        result = await app.executor.execute("terminal_run", {"command": f'python -c "{code}"', "timeout_s": 5}, Requester("agent:coding", run_id="live"))
+        assert not result.ok and time.monotonic() - started < 20
+        await asyncio.sleep(0.5)
+        left = [p for p in psutil.process_iter(["cmdline"]) if "time.sleep(77)" in " ".join(p.info["cmdline"] or [])]
+        assert not left
+
+    async def test_status_and_devices_that_are_missing(self, use):
+        status = await use("system_status")
+        assert status.ok and "GB" in status.content
+        for tool, args in (("volume", {"action": "get"}), ("brightness", {"action": "get"})):
+            result = await use(tool, **args)  # a server has neither: the message must be clear, not a traceback
+            assert result.ok or "Error" not in result.summary, result.summary
+
+    async def test_delete_goes_to_the_recycle_bin(self, app, approve):
+        approve(True)
+        (app.work / "old.txt").write_text("x")
+        result = await app.executor.execute("file_delete", {"path": "old.txt"}, Requester("agent:file", run_id="live"))
+        assert result.ok and not (app.work / "old.txt").exists(), result.summary
+
+    def test_credential_store(self, tmp_path):
+        from jarvis.config.secrets import SecretStore
+
+        store = SecretStore(tmp_path, "keyring")
+        store.set("provider:test", "value-1234567890")
+        assert SecretStore(tmp_path, "keyring").get("provider:test") == "value-1234567890"
+        store.delete("provider:test")
+        assert SecretStore(tmp_path, "keyring").get("provider:test") is None
+        assert not any("value-1234567890" in p.read_text(errors="ignore") for p in Path(tmp_path).rglob("*") if p.is_file())

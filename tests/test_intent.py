@@ -121,3 +121,8 @@ def test_agent_choice(text, agent):
 )
 def test_language(text, language):
     assert detect_language(text) == language
+
+
+@pytest.mark.parametrize("text", ["never mind", "Nevermind.", "never mind!"])
+def test_never_mind_stops_the_task(text):
+    assert parse(text).control == "stop"

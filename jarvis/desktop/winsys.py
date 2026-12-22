@@ -19,7 +19,10 @@ def _endpoint():
     import comtypes
     from pycaw.pycaw import AudioUtilities
 
-    comtypes.CoInitialize()
+    try:
+        comtypes.CoInitialize()
+    except OSError:
+        pass  # this worker thread already has COM, in the other mode; that works too
     device = AudioUtilities.GetSpeakers()
     if device is None:
         raise ToolError("Windows reports no audio output device.")
