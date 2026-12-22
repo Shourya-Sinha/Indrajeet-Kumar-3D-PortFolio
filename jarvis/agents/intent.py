@@ -39,6 +39,7 @@ _DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
 _HINGLISH = set(
     "kholo kholna khol karo karna kar kardo band chalu chalao chala dikhao dikha batao bata bolo mera meri mere mujhe hai hain kya kaise kaun kitna kitni kitne kab kahan "
     "nahi nahin mat aur phir abhi zara jara likho likh dabao dhundo dhoondo dhundho aawaz awaaz awaz badhao kam zyada jyada yaad rakhna rakho aaj kal ruko ruk jao "
+    "ka ki ke ko kaisa kaisi mausam gaana gaane bajao sunao subah shaam raat baje lagao jagana dilana dena liye wapas naya accha theek pehle baad "
     "sab kuch hoga chahiye wala wali apna apni isko usko yeh ye woh padho samjhao sunao hatao banao bhai par pe mein".split()
 )
 _POLITE = re.compile(
@@ -179,6 +180,122 @@ def _unmute(_m):
 @rule("brightness", r"(?:set |turn |change )?(?:the )?(?:screen )?(?:brightness|ब्राइटनेस) (?:to |ko )?(\d{1,3}) ?(?:%|percent|प्रतिशत)?(?: (?:par|pe|पर))?(?: (?:karo|kar do|करो|कर दो))?")
 def _bright(m):
     return Step("brightness", {"level": min(100, int(m[1]))})
+
+
+# -- everyday things, many with the words of the first JARVIS ------------------------------------------------------
+_NOW = r"(?: (?:right now|now|today|abhi|aaj|please))?"
+
+
+@rule("volume level", rf"(?:what(?:'s| is) the |check (?:the )?)?{_VOL}(?: level)?(?: (?:kitna|kitni) hai| (?:कितना|कितनी) है)?")
+def _vol_get(m):
+    return Step("volume", {"action": "get"}) if re.search(r"what|check|level|kitn|कितन", m[0]) else None
+
+
+@rule("brightness level", r"(?:what(?:'s| is) the |check (?:the )?)(?:screen )?brightness(?: level)?|brightness kitni hai|ब्राइटनेस कितनी है")
+def _bright_get(_m):
+    return Step("brightness", {})
+
+
+@rule("battery", r"(?:(?:check|what(?:'s| is)|show|how is) (?:the |my )?battery(?: (?:level|percentage|percent|status))?|how much battery (?:is left|do i have|left)|battery(?: (?:level|percentage|status))?(?: (?:kitni|kitna) (?:hai|bachi hai|percent hai)| batao| check karo)?|बैटरी (?:कितनी है|कितनी बची है|बताओ))")
+def _battery(_m):
+    return Step("system_status", {"only": "battery"})
+
+
+@rule("internet speed", r"(?:check|test|measure|what(?:'s| is)|run)? ?(?:the |my |a )?(?:internet|net|wifi|wi-fi|connection)(?: ki)? speed(?: test)?(?: (?:check karo|test karo|batao|kitni hai|kya hai))?|(?:run a )?speed ?test(?: karo)?|इंटरनेट (?:की )?स्पीड (?:बताओ|चेक करो|कितनी है)")
+def _speed(_m):
+    return Step("internet_speed", {})
+
+
+@rule("network", r"(?:what(?:'s| is)|find|show|check|tell me) my (?:public )?ip(?: address)?|(?:mera |my )?ip address(?: kya hai| batao)?|(?:am i online|is (?:the |my )?(?:internet|wifi|net) (?:working|on|up)|internet (?:chal raha hai(?: kya)?|check karo))|(?:मेरा )?आईपी एड्रेस (?:क्या है|बताओ)|इंटरनेट चल रहा है(?: क्या)?")
+def _network(_m):
+    return Step("network_info", {})
+
+
+_WHEN = r"(?: (today|tomorrow|this week|right now|now|aaj|kal|आज|कल))?"
+
+
+@rule(
+    "weather",
+    rf"(?:(?:what(?:'s| is)|how(?:'s| is)|check|tell me|show(?: me)?) )?(?:the )?weather(?: forecast| report)?(?: like)?{_WHEN}(?: (?:in|at|of|for) (?:the )?([\w .\u0900-\u097f-]{{2,50}}?))?{_WHEN}",
+    r"(?:(aaj|kal|आज|कल) )?(?:([\w .\u0900-\u097f-]{2,40}?) (?:ka|ke|mein|me|का|में) )?(?:(aaj|kal|आज|कल) )?(?:ka |का )?(?:mausam|मौसम)(?: (?:kaisa hai|kaisa rahega|batao|kya hai|कैसा है|कैसा रहेगा|बताओ))?",
+    r"(?:will it rain|is it going to rain)(?: (today|tomorrow))?(?: in ([\w .-]{2,50}?))?(?: (today|tomorrow))?|kya (?:(aaj|kal) )?baarish hogi",
+)
+def _weather(m):
+    words = [g for g in m.groups() if g]
+    day = next(({"tomorrow": "tomorrow", "kal": "tomorrow", "कल": "tomorrow", "this week": "week"}.get(w, "today") for w in words if re.fullmatch(r"today|tomorrow|this week|right now|now|aaj|kal|आज|कल", w)), "today")
+    place = next((w for w in words if not re.fullmatch(r"today|tomorrow|this week|right now|now|aaj|kal|आज|कल", w)), "")
+    return Step("weather", {k: v for k, v in (("place", place), ("day", day)) if v and v != "today"})
+
+
+_THING = r"(?:music|song|songs|video|gaana|gana|gaane|gane|गाना|गाने|म्यूजिक|म्यूज़िक|वीडियो)"
+
+
+@rule("media", rf"(pause|resume|play|continue)(?: (?:the |this |my )?{_THING})?|{_THING} (?:ko )?(roko|rok do|band karo|pause karo|chalu karo|resume karo|chalao|bajao|रोको|रोक दो|चालू करो|चलाओ|बजाओ)|(next|skip|agla|agli|अगला)(?: (?:the |this )?{_THING})?(?: (?:chalao|lagao|चलाओ))?|(previous|pichla|pichli|last|पिछला) {_THING}(?: (?:chalao|lagao|चलाओ))?")
+def _media(m):
+    return Step("media_control", {"action": "next" if m[3] else "previous" if m[4] else "play_pause"})
+
+
+@rule("play", r"play (?:me )?(?:some |the |a )?(.{2,100}?)(?: (?:on|in|from) (youtube|spotify))?", r"()(.{2,100}?) (?:bajao|baja do|बजाओ)", rf"()(.{{2,100}}?) (?:ka |ke |का |के )?{_THING} (?:bajao|baja do|sunao|chalao|laga do|lagao|बजाओ|सुनाओ|चलाओ|लगाओ)", r"(youtube|spotify|यूट्यूब) (?:par|pe|पर) (.{2,100}?) (?:bajao|baja do|sunao|chalao|laga do|lagao|play karo|बजाओ|सुनाओ|चलाओ|लगाओ)")
+def _play(m):
+    service, query = (m[2], m[1]) if m[0].startswith("play") else (m[1], m[2])
+    if not m[0].startswith("play"):
+        query = re.sub(rf" (?:ka |ke |का |के )?{_THING}$", "", query)
+    if re.search(r"\b(?:game|store|with|it|this|that|test|tests|timer|alarm|scan|workflow|server|volume|brightness)\b|टेस्ट|टाइमर", query) or query in ("a", "the"):
+        return None
+    return Step("play_music", {"query": query, **({"service": service} if service == "spotify" else {})})
+
+
+@rule("camera", r"(?:look|see) (?:through|with) (?:the |my )?(?:camera|webcam)|what (?:do|can) you see (?:in|through|on|with) (?:the |my )?(?:camera|webcam)|(?:camera|webcam) (?:se dekho|mein kya (?:hai|dikh raha hai))|कैमरे (?:से देखो|में क्या है)")
+def _camera(_m):
+    return Step("camera_look", {})
+
+
+@rule("busy programs", rf"what(?:'s| is) (?:using|eating|taking)(?: up)?(?: all| most of)?(?: (?:my|the))? (memory|ram|cpu|processor){_NOW}|(?:sabse )?(?:zyada )?(ram|memory|cpu) (?:kaun|kya) (?:use kar raha hai|kha raha hai)")
+def _busy(m):
+    return Step("process_list", {"sort": "memory" if (m[1] or m[2]) in ("memory", "ram") else "cpu", "limit": 8})
+
+
+@rule("open programs", r"(?:what|which) (?:apps|programs|applications|windows) are (?:running|open)|(?:list|show)(?: me)? (?:the |all )?(?:running|open) (?:apps|programs|applications|windows)|kaun ?se (?:app|apps|program) (?:chal rahe|khule) hain")
+def _open_programs(_m):
+    return Step("window_list", {})
+
+
+@rule("alarm", r"(?:set |put )?(?:an |the )?alarm (?:for |at )?(.{2,60})", r"(?:wake me(?: up)?) (.{2,60})", r"(.{2,60}?) (?:ka |का )?(?:alarm|अलार्म) (?:laga(?:o|do| do)|set karo|लगाओ|लगा दो|सेट करो)", r"(?:mujhe |मुझे )?(.{2,60}?) (?:jaga(?:na| dena| do)|utha(?:na| dena| do)|जगा(?:ना| देना)|उठा(?:ना| देना))")
+def _alarm(m):
+    from ..automation.when import describe, split_schedule
+
+    body = m[1] if re.search(r"\b(?:at|in|after|every|baad|baje)\b|बजे|बाद", m[1]) else f"at {m[1]}"
+    hour = re.search(r"(?<!\d)(\d{1,2})(?:[:.]\d{2})?(?!\d)", body)
+    if hour and 4 <= int(hour[1]) <= 11 and not re.search(r"[ap]\.?m\b|morning|noon|evening|night|subah|dopahar|sha*m\b|raat|minute|hour|ghant|सुबह|दोपहर|शाम|रात|मिनट|घंट", body):
+        body += " subah"  # an alarm "at 6" is one for the morning
+    rest, trigger = split_schedule(body)
+    if trigger is None or trigger["kind"] == "interval" or len(rest) > 30:
+        return None
+    return Step("reminder_set", {"text": rest or "Alarm", "when": trigger["at"].replace("T", " ") if trigger["kind"] == "once" else describe(trigger), "alarm": True})
+
+
+# Keys of the usual browsers, with the words that people say instead.
+_PRESS = {
+    "ctrl+t": r"(?:open )?(?:a )?new tab(?: kholo| khol do)?|naya tab (?:kholo|khol do)|नया टैब (?:खोलो|खोल दो)",
+    "ctrl+w": r"(?:close|remove) (?:this |the |current )?tab|(?:ye |yeh |is )?tab (?:ko )?band (?:karo|kar do)|(?:यह |ये )?टैब बंद (?:करो|कर दो)",
+    "ctrl+shift+t": r"(?:reopen|restore) (?:the )?(?:last |closed )*tab|band tab (?:wapas|phir se) kholo",
+    "ctrl+tab": r"(?:switch to |go to )?(?:the )?next tab(?: par jao)?|agl[ae] tab(?: par jao)?|अगल[ाे] टैब(?: पर जाओ)?",
+    "ctrl+shift+tab": r"(?:switch to |go to )?(?:the )?(?:previous|last) tab(?: par jao)?|pichl[ae] tab(?: par jao)?|पिछल[ाे] टैब(?: पर जाओ)?",
+    "ctrl+r": r"(?:refresh|reload)(?: (?:the |this )?(?:page|tab|website))?|(?:page|website) (?:refresh|reload) (?:karo|kar do)|पेज रिफ्रेश (?:करो|कर दो)",
+    "alt+left": r"go back|(?:back|peeche|piche) jao|पीछे जाओ",
+    "alt+right": r"go forward|(?:forward|aage) jao|आगे जाओ",
+    "ctrl+plus": r"zoom in(?: karo)?|ज़ूम इन(?: करो)?", "ctrl+minus": r"zoom out(?: karo)?|ज़ूम आउट(?: करो)?", "ctrl+0": r"(?:reset|normal) (?:the )?zoom|zoom reset karo",
+    "ctrl+h": r"(?:open |show )(?:the |my )?(?:browser )?history|history (?:kholo|dikhao)",
+    "ctrl+shift+o": r"(?:open |show )(?:the |my )?bookmarks|bookmarks (?:kholo|dikhao)",
+    "ctrl+shift+n": r"(?:open )?(?:a |new )*(?:private|incognito|inprivate) (?:window|tab)(?: kholo)?",
+    "ctrl+shift+i": r"(?:open )?(?:the )?(?:dev|developer) ?tools(?: kholo)?",
+    "f11": r"(?:exit |leave )?full ?screen(?: mode| karo| hatao)?",
+    "ctrl+home": r"scroll to (?:the )?(?:top|start|beginning)|go to the top|(?:sabse )?(?:upar|shuruat) (?:par )?jao|शुरुआत पर जाओ",
+    "ctrl+end": r"scroll to (?:the )?(?:bottom|end)|go to the bottom|(?:sabse neeche|ant) (?:par )?jao|अंत पर जाओ",
+    "right": r"(?:skip|seek) forward|aage badhao|आगे बढ़ाओ", "left": r"(?:skip|seek) back(?:ward)?|peeche karo|पीछे करो",
+}
+for _keys, _words in _PRESS.items():
+    RULES.append(("browser keys", re.compile(_words), lambda _m, keys=_keys: Step("press_keys", {"keys": keys})))
 
 
 _PC = r"(?:the |my |this )?(?:computer|pc|laptop|system|machine|कंप्यूटर|लैपटॉप|पीसी|सिस्टम)"
@@ -337,7 +454,7 @@ def _google(m):
     return Step("web_open", {"url": f"https://www.google.com/search?q={quote_plus(m[1])}"})
 
 
-@rule("youtube", r"(?:search|play|find) (.{2,120}?) on youtube|(?:search youtube for) (.{2,120})", r"youtube (?:par|pe) (.{2,120}?) (?:search karo|chalao|dhundo|lagao|play karo)", r"यूट्यूब पर (.{2,120}?) (?:सर्च करो|चलाओ|खोजो)")
+@rule("youtube", r"(?:search|find) (.{2,120}?) on youtube|(?:search youtube for) (.{2,120})", r"youtube (?:par|pe) (.{2,120}?) (?:search karo|dhundo)", r"यूट्यूब पर (.{2,120}?) (?:सर्च करो|खोजो)")
 def _youtube(m):
     return Step("web_open", {"url": f"https://www.youtube.com/results?search_query={quote_plus(next(g for g in m.groups() if g))}"})
 
@@ -388,7 +505,7 @@ def _timer(m):
         return None
     length = m[1].strip()
     text = f"{length} का टाइमर पूरा हुआ" if "टाइमर" in m[0] else f"{length} ka timer pura ho gaya" if re.search(r"\bka timer\b|timer (?:laga|set karo|shuru)", m[0]) else f"Your timer for {length} is over"
-    return Step("reminder_set", {"text": text, "when": f"in {length}"})
+    return Step("reminder_set", {"text": text, "when": f"in {length}", "alarm": True})
 
 
 @rule("git status", r"(?:check|show|run|what(?:'s| is))? ?(?:me )?(?:the |my )?git status(?: (?:in|on|using|from) (?:the )?(?:powershell|terminal|cmd|command prompt))?|git (?:ka )?status (?:dikhao|batao|check karo|दिखाओ|बताओ)|(?:(?:पावरशेल|टर्मिनल) में )?गिट स्टेटस (?:दिखाओ|बताओ|चेक करो)")
@@ -472,7 +589,7 @@ def parse(text: str) -> Intent:
 
 def _original_case(step: Step, text: str) -> Step:
     """Dictated text and memories keep the owner's own capital letters."""
-    for key in ("text",):
+    for key in ("text", "place", "query"):
         value = step.args.get(key)
         if isinstance(value, str):
             at = text.lower().find(value)

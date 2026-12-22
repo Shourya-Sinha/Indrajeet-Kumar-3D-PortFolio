@@ -135,6 +135,7 @@ SECRETS: list[tuple[str, str, re.Pattern[str]]] = [
     ("stripe-key", "Stripe secret key", re.compile(r"\b((?:sk|rk)_live_[0-9A-Za-z]{20,})\b")),
     ("openai-key", "OpenAI key", re.compile(r"\b(sk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{32,})\b")),
     ("anthropic-key", "Anthropic key", re.compile(r"\b(sk-ant-[A-Za-z0-9_-]{32,})\b")),
+    ("huggingface-token", "Hugging Face token", re.compile(r"\b(hf_[A-Za-z]{30,40})\b")),
     ("npm-token", "npm token", re.compile(r"\b(npm_[A-Za-z0-9]{36})\b")),
     ("sendgrid-key", "SendGrid key", re.compile(r"\b(SG\.[\w-]{16,32}\.[\w-]{32,64})\b")),
     ("telegram-token", "Telegram bot token", re.compile(r"\b(\d{8,10}:AA[\w-]{33})\b")),

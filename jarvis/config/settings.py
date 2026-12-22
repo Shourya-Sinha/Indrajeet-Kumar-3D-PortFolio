@@ -38,6 +38,7 @@ class Owner(Section):
     name: str = "Owner"
     language: Literal["auto", "en", "hi"] = "auto"
     instructions: str = Field("", max_length=8000)
+    city: str = Field("", max_length=100)  # for the weather
 
 
 class Server(Section):
@@ -169,6 +170,8 @@ class Desktop(Section):
     corner_failsafe: bool = True
     stop_hotkey: str = "ctrl+alt+x"
     talk_hotkey: str = "ctrl+alt+j"
+    camera: bool = False
+    battery_alerts: bool = True
 
 
 class Browser(Section):
@@ -259,6 +262,16 @@ class Research(Section):
     max_sources: int = Field(5, ge=1, le=12)
 
 
+class Services(Section):
+    """Public services behind small everyday tools. Any of them can be replaced by a compatible one."""
+
+    weather: str = "https://api.open-meteo.com"
+    places: str = "https://geocoding-api.open-meteo.com"
+    speed: str = "https://speed.cloudflare.com"
+    youtube: str = "https://www.youtube.com"
+    spotify: str = "https://open.spotify.com"
+
+
 class Ui(Section):
     compact: bool = False
     desktop_notices: bool = True  # Windows notifications for reminders and finished work
@@ -285,6 +298,7 @@ class Settings(Section):
     performance: Performance = Field(default_factory=Performance)
     security_lab: SecurityLab = Field(default_factory=SecurityLab)
     research: Research = Field(default_factory=Research)
+    services: Services = Field(default_factory=Services)
     ui: Ui = Field(default_factory=Ui)
     active_project: str | None = None
 

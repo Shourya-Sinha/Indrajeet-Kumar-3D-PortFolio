@@ -661,7 +661,7 @@ def build(app: Jarvis, sessions: Sessions, shutdown: asyncio.Event) -> APIRouter
         file = app.path_policy.check(path, base=root)
         limit = app.settings.current.files.max_read_kb * 1024
         text = await asyncio.to_thread(extract_text, file, limit)
-        return {"path": file.relative_to(root).as_posix(), "text": text, "language": language_of(file.name), "size": file.stat().st_size, "cut": file.stat().st_size > limit}
+        return {"path": file.relative_to(root).as_posix(), "text": text.replace("\r\n", "\n"), "language": language_of(file.name), "size": file.stat().st_size, "cut": file.stat().st_size > limit}
 
     @r.get("/projects/current/diff")
     async def project_diff() -> dict[str, str]:

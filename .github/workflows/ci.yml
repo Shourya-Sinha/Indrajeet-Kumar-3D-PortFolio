@@ -68,7 +68,7 @@ jobs:
           ./nuclei -update-templates 2>&1 | tail -3
           echo "$HOME/tools" >> "$GITHUB_PATH"; echo "$HOME/tools/ZAP_2.17.1" >> "$GITHUB_PATH"
       - run: pip install -e ".[dev,security]"
-      - run: python -m pytest tests/test_live_scanners.py --junitxml=report.xml
+      - run: python -m pytest tests/test_live_scanners.py tests/test_everyday.py::TestLiveServices --junitxml=report.xml
       - if: always()
         run: python .github/report.py scanners report.xml
 

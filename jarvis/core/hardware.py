@@ -72,6 +72,31 @@ def detect() -> dict[str, Any]:
     }
 
 
+class BatteryWatch:
+    """Says once when the battery gets low, once more when it gets very low, and once when it is full."""
+
+    LOW = (20, 10, 5)
+
+    def __init__(self) -> None:
+        self._told: set[int] = set()
+
+    def check(self, percent: float, plugged: bool | None) -> tuple[str, str] | None:
+        if plugged:
+            low = [x for x in self._told if x != 100]
+            self._told -= set(low)
+            if percent >= 100 and 100 not in self._told:
+                self._told.add(100)
+                return "Battery full", "The battery is full. You can unplug the charger."
+            return None
+        if percent < 95:
+            self._told.discard(100)
+        due = [x for x in self.LOW if percent <= x and x not in self._told]
+        if not due:
+            return None
+        self._told.update(due)
+        return "Battery low", f"The battery is at {percent:.0f}%. " + ("Save your work and plug in the charger now." if percent <= 10 else "Please plug in the charger.")
+
+
 class SystemMonitor:
     """Samples load while someone is watching. Every value comes from the operating system."""
 
@@ -114,6 +139,7 @@ class SystemMonitor:
 
     async def run(self) -> None:
         lagged = 0
+        battery, looked = BatteryWatch(), 0.0
         while True:
             before = time.perf_counter()
             await asyncio.sleep(self.interval)
@@ -121,6 +147,11 @@ class SystemMonitor:
             lagged += 1
             if lag > 50 or lagged % 30 == 0:
                 self._app.metrics.record("loop.lag_ms", max(lag, 0))
+            if time.monotonic() - looked > 60 and self._app.settings.current.desktop.battery_alerts and hasattr(psutil, "sensors_battery"):
+                looked = time.monotonic()
+                state = await asyncio.to_thread(psutil.sensors_battery)
+                if state and (note := battery.check(state.percent, state.power_plugged)):
+                    self._app.notify(*note)
             if self.watchers > 0:
                 try:
                     self._app.bus.publish("metrics.sample", **await asyncio.to_thread(self.sample))

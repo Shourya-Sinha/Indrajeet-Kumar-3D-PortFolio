@@ -25,7 +25,7 @@ from ..config.paths import data_file
 from ..core.net import guarded_client
 from ..core.process import clean_env
 from .deps import Package, fixed_versions, next_fix, packages_of, severity_of
-from .rules import SEVERITIES, Finding, mask, scan_text
+from .rules import SECRETS, SEVERITIES, Finding, mask, scan_text
 
 if TYPE_CHECKING:
     from ..runtime import Jarvis
@@ -168,7 +168,21 @@ class Engines:
         for name in done.stdout.decode("utf-8", "replace").split("\0"):
             if name and self._app.path_policy.is_sensitive(name) and not re.search(r"(?i)\.(?:example|sample|template|dist)$", name):
                 out.append(Finding("secret-file-in-git", "Protected file is part of the Git repository", "high", "high", "secret", name, 0, f"{name} is tracked by Git", "Run 'git rm --cached' for it, add it to .gitignore, and replace the keys in it: they stay in the history.", CWE.format(538)))
+            elif re.search(r"(?i)\.(?:pyc|class|db|sqlite3?|pkl|jar|dll|exe)$", name):
+                out += self._keys_in_binary(root, name)
         return out
+
+    @staticmethod
+    def _keys_in_binary(root: Path, name: str) -> list[Finding]:
+        """Compiled files keep the texts of the program, keys included, even when the source file was left out."""
+        path = root / name
+        try:
+            if path.stat().st_size > 20_000_000:
+                return []
+            text = path.read_bytes().decode("latin-1")
+        except OSError:
+            return []
+        return [Finding(f"secret-{rule}-compiled", f"{title} inside a compiled file", "critical", "high", "secret", name, 0, f"{mask(match[1])} in {name}", "Replace this key at its provider now: anyone who has the file can read it. Then remove compiled files from Git and add them to .gitignore.", CWE.format(798)) for rule, title, pattern in SECRETS if rule != "connection-string" and (match := re.search(pattern.pattern.replace(r"\b", ""), text))]  # the byte before a text is its length, which can look like a letter
 
     async def semgrep(self, root: Path, kinds: set[str], note: Callable[[str], None]) -> list[Finding]:
         configs = ["--config", str(data_file("semgrep.yml"))]

@@ -33,6 +33,8 @@ _DONE: dict[str, tuple[str, str]] = {
     "memory_save": ("Yaad rakhunga.", "याद रखूँगा।"),
     "reminder_set": ("Theek hai, yaad dila dunga.", "ठीक है, याद दिला दूँगा।"),
     "workflow_run": ("Ho gaya.", "हो गया।"),
+    "play_music": ("Chala raha hoon.", "चला रहा हूँ।"),
+    "media_control": ("Ho gaya.", "हो गया।"),
     "screen_capture": ("Screenshot le liya.", "स्क्रीनशॉट ले लिया।"),
 }  # fmt: skip
 
@@ -40,6 +42,8 @@ _DONE: dict[str, tuple[str, str]] = {
 def reply_for(tool: str, args: dict[str, Any], data: dict[str, Any], summary: str, language: Language) -> str:
     if language == "en":
         return summary if summary.endswith((".", "!", "?")) else summary + "."
+    if isinstance(data.get("say"), dict) and language in data["say"]:
+        return data["say"][language]  # the tool knows how to say its numbers
     template = _DONE.get(f"{tool}:{args.get('action')}") or _DONE.get(tool)
     if not template:
         return summary

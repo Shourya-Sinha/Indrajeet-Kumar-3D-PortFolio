@@ -34,7 +34,19 @@ from .seclab.service import SecurityLab
 from .security.paths import PathPolicy
 from .security.permissions import PermissionEngine, Requester
 from .security.urls import UrlPolicy
-from .tools import automation, coding, control, desktop, files, memory, security, system, terminal, web
+from .tools import (
+    automation,
+    coding,
+    control,
+    desktop,
+    everyday,
+    files,
+    memory,
+    security,
+    system,
+    terminal,
+    web,
+)
 from .tools.base import ToolRegistry
 from .tools.executor import ToolExecutor
 from .voice.service import VoiceService
@@ -75,7 +87,7 @@ class Jarvis:
         self.look_cache: dict[str, tuple[float, str]] = {}  # answers about screenshots, by picture and question
         self.tools = ToolRegistry()
         self.executor = ToolExecutor(self)
-        for module in (files, terminal, system, desktop, memory, coding, security, web, automation, control):
+        for module in (files, terminal, system, everyday, desktop, memory, coding, security, web, automation, control):
             self.tools.add(*module.tools())
         self.orchestrator = Orchestrator(self)
         self.automation = Automation(self)
@@ -93,9 +105,11 @@ class Jarvis:
             return Path(row["path"])
         return None
 
-    def notify(self, title: str, text: str, *, speak: bool = True) -> None:
+    def notify(self, title: str, text: str, *, speak: bool = True, alarm: bool = False) -> None:
         """Tells the owner something they did not just ask for: in the panel, on the desktop, and by voice."""
-        self.bus.publish("notification", title=title, text=text)
+        self.bus.publish("notification", title=title, text=text, alarm=alarm)
+        if alarm:
+            self.voice.chime()  # an alarm rings even when spoken answers are off
         self.audit.log("notice", title, target=text[:300])
         if self.settings.current.ui.desktop_notices and sys.platform == "win32" and self.loop:
             self.spawn(self._toast(title, text), "desktop notice")

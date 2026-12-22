@@ -55,11 +55,13 @@ class UpdateParams(Params):
 class ReminderParams(Params):
     text: str = Field(description="What to remind of", min_length=1, max_length=300)
     when: str = Field(description="'in 10 minutes', 'tomorrow 9:00', 'every day 8:00'", max_length=120)
+    alarm: bool = Field(False, description="Ring as well, for waking up and timers")
 
 
 class NotifyParams(Params):
     text: str = Field(min_length=1, max_length=500)
     speak: bool = True
+    alarm: bool = False
 
 
 class SaveParams(Params):
@@ -180,12 +182,12 @@ async def reminder_set(p: ReminderParams, ctx: ToolContext) -> ToolResult:
     minutes = duration(p.when) if not re.search(r"(?i)every|har |हर", p.when) else None
     text = p.when if minutes is None or re.search(r"(?i)\b(?:in|after|baad|mein)\b|बाद|में", p.when) else f"in {p.when}"
     trigger = _when(text)
-    saved = await ctx.app.automation.save(p.text, [{"tool": "notify", "args": {"text": p.text}}], trigger, description="reminder")
-    return ToolResult(f"I will remind you {saved['when']}: {p.text}", data={"workflow": saved["id"], "when": saved["when"]})
+    saved = await ctx.app.automation.save(p.text, [{"tool": "notify", "args": {"text": p.text, **({"alarm": True} if p.alarm else {})}}], trigger, description="reminder")
+    return ToolResult(f"The alarm rings {saved['when']}" if p.alarm else f"I will remind you {saved['when']}: {p.text}", data={"workflow": saved["id"], "when": saved["when"]})
 
 
 async def notify(p: NotifyParams, ctx: ToolContext) -> ToolResult:
-    ctx.app.notify("Reminder" if ctx.who.source == "automation" else "JARVIS", p.text, speak=p.speak)
+    ctx.app.notify("Reminder" if ctx.who.source == "automation" else "JARVIS", p.text, speak=p.speak, alarm=p.alarm)
     return ToolResult(f"Showed: {p.text}")
 
 

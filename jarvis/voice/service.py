@@ -586,6 +586,17 @@ class VoiceService:
         for sentence in split_sentences(speakable(text))[0]:
             self._enqueue(_Line(sentence, language or language_of(sentence), self._epoch))
 
+    def chime(self, times: int = 4) -> None:
+        """Rings like an alarm clock. Saying 'stop', or anything else that ends speech, ends it too."""
+        rate = 22_050
+        parts = []
+        for pitch in (880, 1175):
+            t = np.arange(int(rate * 0.2)) / rate
+            parts.append(np.sin(2 * np.pi * pitch * t) * np.minimum(1, np.minimum(t, t[::-1]) * 60) * 0.35)
+        ring = np.concatenate([*parts, *parts, np.zeros(int(rate * 0.7))])
+        sound = (np.tile(ring, times) * 32767 * self.config.tts.volume).astype(np.int16)
+        self._enqueue(_Line("", "en", self._epoch, extra={"sound": sound, "rate": rate}))
+
     def _enqueue(self, line: _Line) -> None:
         self._busy += 1
         self._silent.clear()
@@ -617,7 +628,7 @@ class VoiceService:
             while True:
                 line = await self._lines.get()
                 sound = None
-                if line.epoch == self._epoch and self.config.tts.engine != "off":
+                if line.epoch == self._epoch and (self.config.tts.engine != "off" or line.extra):
                     try:
                         sound = await self._render(line)
                     except (VoiceProblem, AudioError) as exc:
@@ -634,7 +645,8 @@ class VoiceService:
                 if sound is not None and line.epoch == self._epoch:
                     if line.since:
                         self._app.metrics.record("voice.answer_ms", (time.monotonic() - line.since) * 1000)
-                    self._app.bus.publish("voice.speaking", text=line.text, language=line.language)
+                    if line.text:
+                        self._app.bus.publish("voice.speaking", text=line.text, language=line.language)
                     await self._play(line, *sound)
             except AudioError as exc:
                 self._fail(str(exc))
@@ -645,6 +657,8 @@ class VoiceService:
                 self._show()
 
     async def _render(self, line: _Line) -> tuple[Audio, int] | None:
+        if "sound" in line.extra:
+            return line.extra["sound"], line.extra["rate"]
         found = await asyncio.to_thread(self.pick, line.language)
         if found is None:
             if self.config.tts.engine in ("auto", "browser") and self.link:

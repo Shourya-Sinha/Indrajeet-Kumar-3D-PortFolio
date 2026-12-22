@@ -25,6 +25,10 @@ PROTECTED = {
 }  # fmt: skip
 
 
+class StatusParams(Params):
+    only: Literal["all", "battery"] = "all"
+
+
 class ProcessListParams(Params):
     sort: Literal["cpu", "memory"] = "cpu"
     limit: int = Field(12, ge=1, le=100)
@@ -54,7 +58,17 @@ def _windows(_app: Jarvis) -> tuple[bool, str]:
     return (True, "") if sys.platform == "win32" else (False, "This works on Windows only.")
 
 
-async def system_status(_p: NoParams, ctx: ToolContext) -> ToolResult:
+def _battery(s: dict) -> ToolResult:
+    if "battery" not in s:
+        raise ToolError("This computer has no battery.")
+    level, plugged = s["battery"], s["charging"]
+    say = {"hinglish": f"Battery {level}% hai, {'charge ho rahi hai' if plugged else 'charger nahi laga hai'}.", "hi": f"बैटरी {level}% है, {'चार्ज हो रही है' if plugged else 'चार्जर नहीं लगा है'}।"}
+    return ToolResult(f"The battery is at {level}%, {'charging' if plugged else 'not charging'}", data={"battery": level, "charging": plugged, "say": say})
+
+
+async def system_status(p: StatusParams, ctx: ToolContext) -> ToolResult:
+    if p.only == "battery":
+        return _battery(await asyncio.to_thread(ctx.app.monitor.sample))
     ctx.app.monitor.sample()
     await asyncio.sleep(0.4)  # CPU and network need two readings
     s = await asyncio.to_thread(ctx.app.monitor.sample)
@@ -175,7 +189,7 @@ async def power(p: PowerParams, ctx: ToolContext) -> ToolResult:
 def tools() -> list[Tool]:
     api = {"category": "system", "method": "Windows API", "available": _windows}
     return [
-        Tool("system_status", "System status", "Current CPU, memory, disk, network, GPU and battery readings.", NoParams, Level.READ, system_status, "system", "in process"),
+        Tool("system_status", "System status", "Current CPU, memory, disk, network, GPU and battery readings.", StatusParams, Level.READ, system_status, "system", "in process"),
         Tool("process_list", "List processes", "Running processes sorted by CPU or memory.", ProcessListParams, Level.READ, process_list, "system", "in process"),
         Tool("process_stop", "Stop a process", "Force one process to stop by its ID.", ProcessStopParams, Level.ELEVATED, process_stop, "system", "in process", _assess_stop),
         Tool("volume", "Volume", "Read or change the speaker volume.", VolumeParams, Level.NORMAL, volume, **api),

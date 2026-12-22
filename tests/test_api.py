@@ -198,9 +198,9 @@ class TestPermissions:
         assert (await panel.http.post(f"/approvals/{waiting['id']}", json={"approve": True, "confirm": "yes"})).status_code == 403 and (app.work / "old.txt").exists()
         await ok(await panel.http.post(f"/approvals/{waiting['id']}", json={"approve": True, "confirm": waiting["confirm_phrase"]}))
         async with asyncio.timeout(5):
-            while (app.work / "old.txt").exists():
+            while (call := await ok(await panel.http.get(f"/calls/{started['call_id']}")))["status"] in ("waiting", "running"):
                 await asyncio.sleep(0.02)
-        assert (await ok(await panel.http.get(f"/calls/{started['call_id']}")))["status"] == "ok"
+        assert call["status"] == "ok" and not (app.work / "old.txt").exists()
 
     async def test_emergency_stop_and_reset(self, app, panel):
         assert (await ok(await panel.http.post("/estop", json={"text": "test"})))["active"]
