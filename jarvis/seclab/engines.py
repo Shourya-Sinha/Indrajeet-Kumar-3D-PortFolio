@@ -376,7 +376,9 @@ class Engines:
         exe = self.program("nuclei") or "nuclei"
         if time.time() - self._app.db.kv_get("nuclei.templates_at", 0) > 7 * 86400:
             note("Nuclei gets its current templates\n")  # it does not do this by itself when update checks are off
-            await self._run([exe, "-update-templates", "-silent"])
+            text = await self._run([exe, "-update-templates"])
+            if problem := re.search(r"Failed to (?:install|update) nuclei templates: (.+)", text):  # it still ends without an error code
+                raise EngineError(f"Nuclei could not download its templates: {problem[1].strip()[:200]}. Try again later.")
             self._app.db.kv_set("nuclei.templates_at", time.time())
         with tempfile.TemporaryDirectory(prefix="jarvis-scan-") as tmp:
             report = Path(tmp) / "report.jsonl"

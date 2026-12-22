@@ -255,6 +255,7 @@ class SecurityLab(Section):
 class Research(Section):
     engine: Literal["auto", "wikipedia", "brave", "tavily", "searxng"] = "auto"
     searxng_url: str = ""
+    endpoints: dict[str, str] = Field(default_factory=lambda: {"tavily": "https://api.tavily.com", "brave": "https://api.search.brave.com", "wikipedia": "https://{language}.wikipedia.org"})
     max_sources: int = Field(5, ge=1, le=12)
 
 

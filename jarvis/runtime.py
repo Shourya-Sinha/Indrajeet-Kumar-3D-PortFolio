@@ -27,11 +27,13 @@ from .memory.documents import DocumentIndex
 from .memory.store import MemoryStore
 from .providers.manager import ModelManager
 from .providers.router import ModelRouter
+from .research.browser import Browser
+from .research.service import Research
 from .seclab.service import SecurityLab
 from .security.paths import PathPolicy
 from .security.permissions import PermissionEngine, Requester
 from .security.urls import UrlPolicy
-from .tools import coding, control, desktop, files, memory, security, system, terminal
+from .tools import coding, control, desktop, files, memory, security, system, terminal, web
 from .tools.base import ToolRegistry
 from .tools.executor import ToolExecutor
 from .voice.service import VoiceService
@@ -66,11 +68,13 @@ class Jarvis:
         self.projects = ProjectService(self)
         self.changes = ChangeService(self)
         self.security = SecurityLab(self)
+        self.research = Research(self)
+        self.browser = Browser(self)
         self.desktop = Desktop(self)
         self.look_cache: dict[str, tuple[float, str]] = {}  # answers about screenshots, by picture and question
         self.tools = ToolRegistry()
         self.executor = ToolExecutor(self)
-        for module in (files, terminal, system, desktop, memory, coding, security, control):
+        for module in (files, terminal, system, desktop, memory, coding, security, web, control):
             self.tools.add(*module.tools())
         self.orchestrator = Orchestrator(self)
         self.voice = VoiceService(self)
@@ -131,6 +135,7 @@ class Jarvis:
         for task in tuple(self._tasks):
             task.cancel()
         await asyncio.gather(*self._tasks, return_exceptions=True)
+        await self.browser.close()
         self.processes.kill_all()
         self.desktop.close()
         await self.router.close()

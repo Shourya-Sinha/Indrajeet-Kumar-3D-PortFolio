@@ -46,6 +46,7 @@ jobs:
       - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: "21" }
       - name: Install the real scanners (fixed versions, checksums verified)
+        env: { GITHUB_TOKEN: "${{ github.token }}" }  # only so that the template download is not rate limited
         run: |
           mkdir -p ~/tools && cd ~/tools
           get() { curl -fsSL --retry 3 -o "$2" "https://github.com/$1" && echo "$3  $2" | sha256sum -c -; }
@@ -56,6 +57,7 @@ jobs:
           get zaproxy/zaproxy/releases/download/v2.17.1/ZAP_2.17.1_Linux.tar.gz zap.tgz 422ef5424c291a6ed7154894e83df3f4e6fbad511465c0ceaf0fc47b0eb24a58
           tar xzf gitleaks.tgz gitleaks && tar xzf trivy.tgz trivy && unzip -oq nuclei.zip nuclei && tar xzf zap.tgz && chmod +x osv-scanner && rm *.tgz *.zip
           sudo apt-get install -y -q nmap >/dev/null
+          ./nuclei -update-templates 2>&1 | tail -3
           echo "$HOME/tools" >> "$GITHUB_PATH"; echo "$HOME/tools/ZAP_2.17.1" >> "$GITHUB_PATH"
       - run: pip install -e ".[dev,security]"
       - run: python -m pytest tests/test_live_scanners.py --junitxml=report.xml

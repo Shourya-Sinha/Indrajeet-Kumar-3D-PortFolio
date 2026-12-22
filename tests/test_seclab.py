@@ -9,6 +9,7 @@ import threading
 import time
 from pathlib import Path
 
+import httpx
 import pytest
 import uvicorn
 from starlette.applications import Starlette
@@ -357,6 +358,12 @@ class TestOtherScanners:
         await engines.nuclei("http://127.0.0.1", set(), print)
         assert len(calls) == 3
 
+    async def test_nuclei_without_templates_is_a_failure(self, fake, monkeypatch):
+        engines, _, reports = fake
+        reports["-update-templates"] = "[INF] installing...\n[WRN] Failed to install nuclei templates: 403 API rate limit exceeded\n"
+        with pytest.raises(EngineError, match="rate limit"):
+            await engines.nuclei("http://127.0.0.1", set(), print)
+
     async def test_zap(self, fake):
         engines, _, reports = fake
         reports["-cmd"] = json.dumps({"site": [{"@name": "http://a", "alerts": [{"pluginid": "40012", "alert": "Cross Site Scripting", "riskcode": "3", "confidence": "2", "desc": "<p>Bad <b>input</b></p>", "solution": "<p>Escape</p>", "cweid": "79", "instances": [{"uri": "http://a/q"}]}]}]})
@@ -579,9 +586,11 @@ class TestGuardedClient:
 
     async def test_private_addresses(self, mock):
         async with guarded_client(8765) as http:
-            for url in (mock.url, f"http://localhost:{mock.port}/", "http://[::1]:1/", "http://169.254.169.254/latest/meta-data", "http://2130706433/", "http://0.0.0.0:1/"):
+            for url in (mock.url, f"http://localhost:{mock.port}/", "http://[::1]:1/", "http://169.254.169.254/latest/meta-data", "http://0.0.0.0:1/"):
                 with pytest.raises(PolicyDenied):
                     await http.get(url)
+            with pytest.raises((PolicyDenied, httpx.ConnectError)):  # 127.0.0.1 as one number: refused, or unknown on Windows
+                await http.get("http://2130706433/")
 
     async def test_a_name_that_changes_its_address(self, mock, monkeypatch):
         """The address is checked at the moment of connecting, so a second answer from DNS does not help."""

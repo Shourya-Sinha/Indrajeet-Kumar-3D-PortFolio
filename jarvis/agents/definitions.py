@@ -63,10 +63,10 @@ AGENTS: dict[str, Agent] = {
             ("screen_look", "screen_capture", "screen_read", "window_list"), 6,
         ),
         Agent(
-            "research", "Research Agent", "Searches the web, reads sources and answers with citations.", "reasoning",
-            "Search, open the most relevant sources with web_read, then answer from what they say. Cite sources as [1], [2] matching the list of pages you read. "
-            "If sources disagree or do not answer the question, say so. Do not fill gaps from memory without marking them.",
-            ("web_search", "web_read", "notes_search", "research_save", "memory_search", "browser_open", "browser_read"), 16,
+            "research", "Research Agent", "Searches the web, reads sources, works on websites and answers with citations.", "reasoning",
+            "Search, open the most relevant sources with web_read, then answer from what they say. Cite sources as [1], [2] with the numbers the tools gave them. "
+            "If sources disagree or do not answer the question, say so. Do not fill gaps from memory without marking them. Use the browser tools only when a site needs clicks or JavaScript, and read the page again after each action.",
+            ("web_search", "web_read", "notes_search", "research_save", "memory_search", "browser_open", "browser_read", "browser_act", "browser_tabs"), 18,
         ),
         Agent(
             "file", "File Agent", "Finds, reads, summarizes, creates and organizes files.", "chat",

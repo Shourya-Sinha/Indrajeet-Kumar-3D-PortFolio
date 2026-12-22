@@ -21,6 +21,7 @@ from ..desktop.service import fold, parse_keys
 from ..desktop.types import DesktopError, Element, Rect, WindowInfo
 from ..security.commands import classify
 from ..security.levels import EGRESS, EXEC, INPUT, WRITE, Assessment, Level, PolicyDenied
+from ..security.risky import CONSEQUENCES
 from ..security.urls import origin_of
 from .base import Image, NoParams, Params, Tool, ToolContext, ToolError, ToolResult
 
@@ -32,11 +33,6 @@ RUNNABLE = {
     ".exe", ".msi", ".msix", ".appx", ".bat", ".cmd", ".com", ".scr", ".pif", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".hta", ".jar", ".py",
     ".pyw", ".sh", ".reg", ".inf", ".msc", ".cpl", ".lnk", ".url", ".appref-ms", ".application", ".chm", ".gadget", ".scf", ".settingcontent-ms", ".library-ms", ".iso", ".vhd", ".vhdx", ".xll",
 }  # fmt: skip
-_CONSEQUENCES = re.compile(
-    r"\b(?:delete|remove|erase|uninstall|format|reset|wipe|discard|don't save|empty|send|submit|post|publish|pay|buy|purchase|order|checkout|transfer|confirm|agree|accept|allow|grant|install|sign out|log ?out|shut ?down|restart|unsubscribe|block|deactivate|close account)\b"
-    r"|हटा|मिटा|भेज|भुगतान|खरीद",
-    re.I,
-)
 _USER_FOLDERS = ("", "Downloads", "Documents", "Desktop", "Pictures", "Music", "Videos")
 
 
@@ -396,7 +392,7 @@ async def _assess_click(p: ClickParams, ctx: ToolContext) -> Assessment:
     ask = ""
     if element.role == "picture match":
         ask = "it was found by its looks, so it may be the wrong spot"
-    elif p.kind != "right" and element.role not in ("text field", "document") and _CONSEQUENCES.search(element.name):
+    elif p.kind != "right" and element.role not in ("text field", "document") and CONSEQUENCES.search(element.name):
         ask = f"'{element.name[:60]}' may not be reversible"
     verb = {"double": "Double-click", "right": "Right-click", "middle": "Middle-click", "triple": "Triple-click"}.get(p.kind, "Click")
     return Assessment(
@@ -459,7 +455,7 @@ async def _assess_mouse(p: MouseParams, ctx: ToolContext) -> Assessment:
     ask = "" if element else "there is no known control at that position"
     if element and element.password:
         raise PolicyDenied("That is a password field. JARVIS never handles passwords.")
-    if element and p.action in ("click", "double") and _CONSEQUENCES.search(element.name):
+    if element and p.action in ("click", "double") and CONSEQUENCES.search(element.name):
         ask = f"'{element.name[:60]}' may not be reversible"
     words = {"click": "Click", "double": "Double-click", "right": "Right-click", "drag": "Drag from"}
     end = f" to {p.to_x}, {p.to_y}" if p.action == "drag" else ""

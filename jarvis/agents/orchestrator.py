@@ -202,7 +202,8 @@ class Orchestrator:
             "runs", run.id, status=run.status, error=app.secrets.redact(run.error), agent=run.agent, provider=last.get("provider"), model=last.get("label"), steps=run.steps,
             tokens_in=run.tokens_in, tokens_out=run.tokens_out, finished_at=now,
         )  # fmt: skip
-        meta = {"agent": run.agent, "models": run.models, "status": run.status, "tainted": run.who.tainted, "private": ", ".join(sorted(run.private))}
+        sources = run.scratch.get("sources", [])
+        meta = {"agent": run.agent, "models": run.models, "status": run.status, "tainted": run.who.tainted, "private": ", ".join(sorted(run.private)), **({"sources": sources} if sources else {})}
         if app.db.one("SELECT id FROM conversations WHERE id=?", (run.conversation_id,)):
             app.db.insert("messages", {"id": new_id("msg"), "conversation_id": run.conversation_id, "run_id": run.id, "role": "assistant", "content": app.secrets.redact(text), "meta": dumps(meta), "created_at": now})
             app.db.update("conversations", run.conversation_id, updated_at=now)
@@ -212,7 +213,7 @@ class Orchestrator:
             app.audit.log("error" if run.status == "failed" else "command", f"request {run.status}", actor=run.who.actor, run_id=run.id, status=run.status, error=run.error)
         app.bus.publish(
             "run.finished", run_id=run.id, conversation_id=run.conversation_id, status=run.status, text=text, error=run.error, agent=run.agent, models=run.models, steps=run.steps,
-            tokens_in=run.tokens_in, tokens_out=run.tokens_out, duration_ms=(now - started) * 1000, source=run.source, language=run.language,
+            tokens_in=run.tokens_in, tokens_out=run.tokens_out, duration_ms=(now - started) * 1000, source=run.source, language=run.language, sources=sources,
         )  # fmt: skip
         if run.status == "done" and run.steps and app.settings.current.memory.auto_summarize:
             app.spawn(self._summarize(run), "conversation summary")
