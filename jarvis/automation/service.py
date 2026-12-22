@@ -207,10 +207,10 @@ class Automation:
     def start(self, workflow_id: str, trigger: str = "owner", file: str = "") -> tuple[str, asyncio.Task]:
         """Runs in the background. The task's result is the finished run."""
         workflow = self.get(workflow_id)
-        if workflow_id in self._of.values():
-            raise ToolError(f"'{workflow['name']}' is already running.")
         if self._app.estop.active:
             raise ToolError("Emergency stop is active. Reset it to continue.")
+        if workflow_id in self._of.values():
+            raise ToolError(f"'{workflow['name']}' is already running.")
         run_id = new_id("wfr")
         self._db.insert("workflow_runs", {"id": run_id, "workflow_id": workflow_id, "trigger": trigger, "status": "running", "log": "[]", "started_at": time.time()})
         self._db.update("workflows", workflow_id, last_run_at=time.time())

@@ -75,6 +75,11 @@ class ToolExecutor:
         for task in tuple(self._active.values()):
             task.cancel()
 
+    def cancel(self, call_id: str) -> bool:
+        """Stops one running call; the run it belongs to goes on."""
+        task = self._active.get(call_id)
+        return bool(task and task.cancel())
+
     async def execute(
         self, tool_id: str, args: dict[str, Any] | None, who: Requester, *, scratch: dict[str, Any] | None = None, call_id: str = ""
     ) -> ToolResult:
