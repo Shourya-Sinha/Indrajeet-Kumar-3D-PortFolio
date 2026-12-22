@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 
 pytestmark = pytest.mark.live_speech
-MODELS = (("wake", "hey_jarvis_v0.1"), ("stt", "small"), ("tts", "en_GB-alan-medium"), ("tts", "hi_IN-priyamvada-medium"))
+MODELS = (("wake", "hey_jarvis_v0.1"), ("stt", "small"), ("tts", "en_GB-alan-medium"), ("tts", "hi_IN-priyamvada-medium"), ("tts", "hi_IN-rohan-medium"))
 
 
 @pytest.fixture
@@ -52,14 +52,31 @@ async def test_english(voice, text, record_property):
     assert len(wanted & got) >= len(wanted) * 0.7, heard.text
 
 
-@pytest.mark.parametrize("text, word", [("क्रोम खोलो", "क्रोम"), ("आवाज़ तीस प्रतिशत करो", "प्रतिशत"), ("मेरी स्क्रीन पर क्या है", "स्क्रीन"), ("डाउनलोड फ़ोल्डर खोलो", "डाउनलोड"), ("सब कुछ बंद करो", "बंद"), ("कल दिल्ली में मौसम कैसा रहेगा", "मौसम")])
-async def test_hindi(voice, text, word, record_property):
-    from jarvis.agents.intent import parse
+HINDI = {
+    "क्रोम खोलो": "app_open", "वीएस कोड खोलो": "app_open", "नोटपैड खोलो": "app_open", "आवाज़ चालीस प्रतिशत करो": "volume", "वॉल्यूम बढ़ाओ": "volume", "डाउनलोड फ़ोल्डर खोलो": "path_open", "सब कुछ बंद करो": "stop", "सब रोक दो": "stop",
+    "टेस्ट चलाओ": "project_test", "पावरशेल में गिट स्टेटस चेक करो": "terminal_run", "सेव बटन पर क्लिक करो": "ui_click", "मेरी स्क्रीन पर क्या है": "screen_look", "स्क्रीनशॉट लो": "screen_capture", "कितने बजे हैं": "clock",
+    "कल दिल्ली में मौसम कैसा रहेगा": "", "मेरे प्रोजेक्ट में बग ढूंढो": "",
+}  # fmt: skip
 
-    heard = await voice._recognize(say(voice, text, "hi"))
-    intent = parse(heard.text)
-    record_property("heard", f"{text} -> {heard.text} [{heard.language}] ({heard.ms:.0f} ms) rule={intent.rule} steps={[(s.tool, s.args) for s in intent.steps]}")
-    assert heard.language == "hi" and heard.text
+
+async def test_hindi_commands(voice, record_property):
+    """Small models mishear some of it; this measures how many everyday commands still work."""
+    from jarvis.voice.repair import understood
+
+    good, bad = [], []
+    for name in ("hi_IN-priyamvada-medium", "hi_IN-rohan-medium"):
+        voice._app.settings.update({"voice": {"tts": {"voice_hi": name}}})
+        for text, tool in HINDI.items():
+            heard = await voice._recognize(say(voice, text, "hi"))
+            meant, intent = understood(heard.text)
+            got = intent.control or (intent.steps[0].tool if intent.steps else "")
+            line = f"{text} -> {heard.text} -> {meant if meant != heard.text else '='} [{heard.language}] {got} {intent.steps[0].args if intent.steps else ''} ({heard.ms:.0f} ms)"
+            (good if got == tool and heard.text else bad).append(line)
+    record_property("understood", f"{len(good)} of {len(good) + len(bad)}")
+    record_property("not understood", " || ".join(bad))
+    record_property("samples", " || ".join(good[:10]))
+    assert len(good) >= len(HINDI) * 2 * 0.6
+    assert not any(" power " in line for line in good + bad)
 
 
 async def test_wake_word_in_a_natural_voice(voice, record_property):

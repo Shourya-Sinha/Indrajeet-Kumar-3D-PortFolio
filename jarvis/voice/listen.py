@@ -20,8 +20,12 @@ Audio = np.ndarray
 
 # What Whisper tends to "hear" in noise or silence.
 _IMAGINED = re.compile(r"^\W*(?:thank you|thanks for watching|thanks|you|bye|okay|subtitles by.*|please subscribe.*|धन्यवाद|शुक्रिया|सब्सक्राइब.*)\W*$", re.I)
-# Names the recognizer will meet. A full example sentence here would push Hindi speech towards English.
-_NAMES = "Jarvis, VS Code, Chrome, Notepad, PowerShell, GitHub"
+# What the recognizer should expect, per language. Measured with synthetic voices: English names make Hindi
+# worse (they get repeated in a loop), while typical Hindi commands make it clearly better.
+_EXPECT: dict[str, dict[str, str]] = {
+    "en": {"hotwords": "Jarvis, VS Code, Chrome, Notepad, PowerShell, GitHub"},
+    "hi": {"initial_prompt": "जार्विस, क्रोम खोलो। वीएस कोड खोलो। नोटपैड बंद करो। वॉल्यूम कम करो। आवाज़ तीस प्रतिशत करो। डाउनलोड फ़ोल्डर खोलो। सेव बटन पर क्लिक करो। स्क्रीन पर क्या है? टेस्ट चलाओ। गिट स्टेटस चेक करो। सब कुछ बंद करो। सब रोक दो।"},
+}
 
 
 def _session(path: Path) -> Any:
@@ -189,18 +193,44 @@ class LocalStt:
         if 0 < peak < 0.3:
             audio = audio * min(8.0, 0.5 / peak)  # quiet microphones are common
         self._model.frames = len(audio) // 160
-        options: dict[str, Any] = {"beam_size": 1 if draft else 3, "condition_on_previous_text": False, "without_timestamps": True, "hotwords": _NAMES, "temperature": 0.0 if draft else [0.0, 0.3]}
-        segments, info = self._model.transcribe(audio, language=None if language == "auto" else language, **options)
-        if language == "auto" and info.language not in ("en", "hi"):
-            # Hindi is often taken for Urdu, Nepali or Punjabi. The owner speaks English and Hindi, so choose between those.
-            odds = dict(info.all_language_probs or [])
-            related = sum(odds.get(code, 0) for code in ("hi", "ur", "ne", "pa", "mr", "gu", "bn", "sa"))
-            segments, info = self._model.transcribe(audio, language="hi" if related > odds.get("en", 0) else "en", **options)
-        parts = [s.text.strip() for s in segments if not (s.no_speech_prob > 0.6 and s.avg_logprob < -0.8)]
-        text = " ".join(p for p in parts if p).strip()
-        if _IMAGINED.match(text) and (len(audio) < RATE or peak < 0.02):
-            text = ""
-        return Transcript(text, info.language, (time.perf_counter() - started) * 1000, "faster-whisper")
+        if not len(audio):
+            return Transcript("", "", 0.0, "faster-whisper")
+        if language == "auto":
+            # The owner speaks English and Hindi. A short Hindi command is often taken for Bengali, Russian or
+            # Japanese, so the question is only: is this English? In doubt, both are tried.
+            odds = dict(self._model.detect_language(audio)[2])
+            english = odds.get("en", 0.0)
+            language = "en" if english >= 0.5 else "hi"
+            if 0.25 < english < 0.75 and not draft:
+                tries = [self._decode(audio, code, draft) for code in ("en", "hi")]
+                text, _score = max(tries, key=lambda t: t[1])
+                language = "en" if text == tries[0][0] else "hi"
+                return Transcript(self._clean(text, len(audio), peak), language, (time.perf_counter() - started) * 1000, "faster-whisper")
+        text, _score = self._decode(audio, language, draft)
+        return Transcript(self._clean(text, len(audio), peak), language, (time.perf_counter() - started) * 1000, "faster-whisper")
+
+    def _decode(self, audio: np.ndarray, language: str, draft: bool) -> tuple[str, float]:
+        """(text, average confidence). A looping result is decoded again without hints."""
+        tokens = min(224, 24 + round(len(audio) / RATE * 22))  # nobody speaks faster than this
+        for hints in (_EXPECT.get(language, {}), {}):
+            segments, _info = self._model.transcribe(
+                audio, language=language, beam_size=1 if draft else 3, condition_on_previous_text=False, without_timestamps=True, temperature=0.0 if draft else [0.0, 0.3], max_new_tokens=tokens, **hints
+            )
+            kept = [s for s in segments if not (s.no_speech_prob > 0.6 and s.avg_logprob < -0.8)]
+            text = " ".join(t for s in kept if (t := s.text.strip()))
+            if not loops(text):
+                return text, sum(s.avg_logprob for s in kept) / len(kept) if kept else -9.0
+        return "", -9.0
+
+    @staticmethod
+    def _clean(text: str, samples: int, peak: float) -> str:
+        return "" if _IMAGINED.match(text) and (samples < RATE or peak < 0.02) else text
+
+
+def loops(text: str) -> bool:
+    """Whisper sometimes gets stuck and repeats a word or phrase."""
+    found = [w.strip(" .,!?।").lower() for w in text.split()]
+    return any(len(found) >= size * 4 and found[-size * 4 :] == found[-size:] * 4 for size in (1, 2, 3)) or bool(re.search(r"(.{2,12}?)\1{4,}", text))
 
 
 _CALL = r"^\W*(?:(?:hey|hi|ok|okay|hello|हे|हेय|हाय|ओके|सुनो|suno)\W+)"

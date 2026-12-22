@@ -75,18 +75,24 @@ FOLDERS = {
     "photos folder": "Pictures", "music": "Music", "videos": "Videos", "home": "", "डाउनलोड": "Downloads", "डॉक्यूमेंट": "Documents", "डाउनलोड्स": "Downloads",
 }  # fmt: skip
 # Speech recognition writes product names in many ways, and in Hindi script.
-_SPOKEN = {
+SPOKEN = {
     "v s code": "vs code", "vs-code": "vs code", "visual code": "vs code", "वीएस कोड": "vs code", "वी एस कोड": "vs code", "विएस कोड": "vs code", "क्रोम": "chrome",
     "गूगल क्रोम": "chrome", "नोटपैड": "notepad", "यूट्यूब": "youtube", "यू ट्यूब": "youtube", "जीमेल": "gmail", "गूगल": "google", "कैलकुलेटर": "calculator",
     "फेसबुक": "facebook", "व्हाट्सएप": "whatsapp", "व्हाट्सऐप": "whatsapp", "सेटिंग्स": "settings", "सेटिंग": "settings", "टर्मिनल": "terminal", "ब्राउज़र": "browser",
     "एक्सेल": "excel", "वर्ड": "word", "पावरशेल": "powershell", "फ़ाइल एक्सप्लोरर": "file explorer", "पेंट": "paint", "गिटहब": "github", "power shell": "powershell",
 }  # fmt: skip
 
+# Buttons are labelled in English, but named in Hindi script.
+_BUTTONS = {
+    "सेव": "save", "ओके": "ok", "ओक": "ok", "कैंसल": "cancel", "कैंसिल": "cancel", "क्लोज़": "close", "क्लोज": "close", "ओपन": "open", "नेक्स्ट": "next", "बैक": "back", "सबमिट": "submit", "यस": "yes", "नो": "no",
+    "डिलीट": "delete", "सेंड": "send", "अप्लाई": "apply", "प्रिंट": "print", "लॉगिन": "login", "साइन इन": "sign in", "डाउनलोड": "download", "अपलोड": "upload", "सर्च": "search", "फ़ाइल": "file", "फाइल": "file", "रन": "run", "स्टार्ट": "start", "स्टॉप": "stop",
+}  # fmt: skip
+
 
 def spoken_name(name: str) -> str:
     name = re.sub(r"^(?:the|my|mera|meri|a|an)\s+", "", name.strip(" \"'"))
     name = re.sub(r"\s+(?:app|application|program|software|ऐप|एप)$", "", name)
-    return _SPOKEN.get(name, name)
+    return SPOKEN.get(name, name)
 
 
 def open_step(name: str) -> Step | None:
@@ -270,7 +276,7 @@ def _close(m):
 def _click(m):
     if m[2] in ("here", "there", "it", "this", "that", "mouse", "yahan", "wahan"):
         return None
-    return Step("ui_click", {"name": m[2], **({"kind": m[1]} if m[1] else {})})
+    return Step("ui_click", {"name": _BUTTONS.get(m[2], m[2]), **({"kind": m[1]} if m[1] else {})})
 
 
 @rule("scroll", r"scroll (up|down)(?: (?:a bit|a little|more|the page))?|(?:page )?(neeche|niche|upar|oopar|नीचे|ऊपर) (?:scroll )?(?:karo|scroll|स्क्रॉल करो|करो)")
@@ -345,7 +351,7 @@ def _remember(m):
     return Step("memory_save", {"text": text, "kind": kind})
 
 
-@rule("git status", r"(?:check|show|run|what(?:'s| is))? ?(?:me )?(?:the |my )?git status(?: (?:in|on|using|from) (?:the )?(?:powershell|terminal|cmd|command prompt))?|git (?:ka )?status (?:dikhao|batao|check karo|दिखाओ|बताओ)|गिट स्टेटस (?:दिखाओ|बताओ|चेक करो)")
+@rule("git status", r"(?:check|show|run|what(?:'s| is))? ?(?:me )?(?:the |my )?git status(?: (?:in|on|using|from) (?:the )?(?:powershell|terminal|cmd|command prompt))?|git (?:ka )?status (?:dikhao|batao|check karo|दिखाओ|बताओ)|(?:(?:पावरशेल|टर्मिनल) में )?गिट स्टेटस (?:दिखाओ|बताओ|चेक करो)")
 def _git(_m):
     return Step("terminal_run", {"command": "git status"})
 

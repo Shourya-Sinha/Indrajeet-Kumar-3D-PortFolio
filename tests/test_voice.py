@@ -302,6 +302,16 @@ class TestRemoteSpeechService:
         await speak(voice)
         assert "keep private data on this computer" in voice.problem and app.db.scalar("SELECT count(*) FROM runs") == 1
 
+    async def test_a_public_address_is_not_local_because_the_settings_say_so(self, app, voice, fleet):
+        providers = [p.model_dump(mode="json") for p in app.settings.current.providers]
+        next(p for p in providers if p["id"] == "fast").update(locality="local", base_url="https://speech.example.com/v1")
+        app.settings.update({"providers": providers, "routing": {"local_only": True}, "voice": {"stt": {"engine": "openai", "provider": "fast", "model": "whisper-x"}}})
+        await asyncio.sleep(0.05)
+        voice.talk(True)
+        voice.talk(False)
+        await speak(voice)
+        assert "keep private data on this computer" in voice.problem and not app.db.one("SELECT text FROM runs")
+
 
 class TestText:
     def test_answers_are_made_speakable(self):

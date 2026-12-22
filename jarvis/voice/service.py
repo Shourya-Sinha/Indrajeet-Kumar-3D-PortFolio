@@ -20,6 +20,7 @@ import numpy as np
 
 from ..agents import phrases
 from ..agents.intent import detect_language
+from ..config.settings import ModelConfig
 from ..providers.types import ProviderError
 from .audio import AudioError, HostAudio
 from .hotkeys import Hotkeys
@@ -36,6 +37,7 @@ from .listen import (
     strip_wake,
 )
 from .models import SpeechModels, has
+from .repair import understood
 from .speak import Engine, VoiceInfo, choose, engines, language_of, speakable, split_sentences
 
 if TYPE_CHECKING:
@@ -463,8 +465,9 @@ class VoiceService:
             else:
                 self._app.bus.publish("voice.nothing", reason="unclear")
             return
-        self._app.bus.publish("voice.final", text=text, language=heard.language, ms=round(heard.ms), engine=heard.engine)
-        self.heard(text, ended)
+        meant, _intent = understood(text)
+        self._app.bus.publish("voice.final", text=meant, heard=text, language=heard.language, ms=round(heard.ms), engine=heard.engine)
+        self.heard(meant, ended)
 
     def heard(self, text: str, ended: float = 0.0) -> None:
         """Hand a spoken request to the orchestrator, in the conversation that is open on the screen."""
@@ -497,7 +500,9 @@ class VoiceService:
         if provider is None:
             raise VoiceProblem("Choose a provider for speech recognition in Settings > Voice.")
         adapter = self._app.router.adapter(provider)
-        if provider.locality != "local" and (s.routing.local_only or s.routing.private_data_to_cloud == "deny"):
+        # The router decides what counts as local: a label in the settings is not enough.
+        where = self._app.router.locality(provider, ModelConfig(id="speech", provider=provider.id, model=s.voice.stt.model))
+        if where != "local" and (s.routing.local_only or s.routing.private_data_to_cloud == "deny"):
             raise VoiceProblem(f"Your settings keep private data on this computer, so your voice is not sent to {provider.name}. Choose local speech recognition in Settings > Voice.")
         if not hasattr(adapter, "transcribe"):
             raise VoiceProblem(f"{provider.name} offers no speech recognition that JARVIS can use.")
