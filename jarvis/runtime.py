@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from pathlib import Path
 from typing import Any
 
@@ -17,12 +18,14 @@ from .core.estop import EmergencyStop
 from .core.events import EventBus
 from .core.metrics import Metrics
 from .core.process import ProcessRunner
+from .memory.documents import DocumentIndex
+from .memory.store import MemoryStore
 from .providers.manager import ModelManager
 from .providers.router import ModelRouter
 from .security.paths import PathPolicy
 from .security.permissions import PermissionEngine, Requester
 from .security.urls import UrlPolicy
-from .tools import files, system, terminal
+from .tools import files, memory, system, terminal
 from .tools.base import ToolRegistry
 from .tools.executor import ToolExecutor
 
@@ -51,9 +54,11 @@ class Jarvis:
 
         self.router = ModelRouter(self)
         self.models = ModelManager(self)
+        self.memory = MemoryStore(self)
+        self.documents = DocumentIndex(self)
         self.tools = ToolRegistry()
         self.executor = ToolExecutor(self)
-        for module in (files, terminal, system):
+        for module in (files, terminal, system, memory):
             self.tools.add(*module.tools())
 
     @staticmethod
@@ -82,10 +87,21 @@ class Jarvis:
         task.add_done_callback(done)
         return task
 
+    async def _upkeep(self) -> None:
+        """Hourly housekeeping: retention, expired captures, old logs."""
+        while True:
+            self.memory.apply_retention()
+            cutoff = time.time() - self.settings.current.retention.captures_minutes * 60
+            for capture in self.paths.captures.iterdir():
+                if capture.stat().st_mtime < cutoff:
+                    capture.unlink(missing_ok=True)
+            await asyncio.sleep(3600 if self.settings.current.retention.captures_minutes >= 60 else 300)
+
     async def start(self) -> None:
         self.loop = asyncio.get_running_loop()
         self.bus.bind(self.loop)
         self.spawn(self.monitor.run(), "system monitor")
+        self.spawn(self._upkeep(), "upkeep")
         self.audit.log("system", "JARVIS started")
 
     async def stop(self) -> None:
