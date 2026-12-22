@@ -147,7 +147,8 @@ class SecurityLab:
                 app.bus.publish("scan.progress", id=scan_id, engine=engine, status="running")
                 try:
                     results = await start(engine)
-                    report[engine] = {"status": "ok", "count": len(results), "ms": round((time.perf_counter() - started) * 1000)}
+                    partial = getattr(results, "partial", "")
+                    report[engine] = {"status": "partial" if partial else "ok", "count": len(results), "ms": round((time.perf_counter() - started) * 1000), **({"reason": partial} if partial else {})}
                     found.extend(results)
                     note(f"{self.engines.info[engine]['name']}: {len(results)} found\n")
                 except (EngineError, OSError, ValueError, KeyError, TypeError) as exc:
@@ -165,7 +166,7 @@ class SecurityLab:
         ok = {e for e, r in report.items() if r["status"] == "ok"}
         rows, fixed = await asyncio.to_thread(self._record, scan_id, merge(found), ok, root, project_id or target if kind != "project" else project_id, project_id, kinds, within)
         counts = {s: sum(r["severity"] == s and r["status"] in ("open", "confirmed") for r in rows) for s in SEVERITIES}
-        status = "done" if ok else "failed"
+        status = "done" if ok or any(r["status"] == "partial" for r in report.values()) else "failed"
         summary = {"counts": counts, "new": sum(r["new"] for r in rows), "fixed": len(fixed), "ignored": sum(r["status"] in ("accepted", "false_positive") for r in rows)}
         self._db.update("scans", scan_id, status=status, engines=dumps(report), summary=dumps(summary), finished_at=time.time())
         app.metrics.record("scan.ms", (time.time() - began) * 1000, kind=kind)

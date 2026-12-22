@@ -104,7 +104,7 @@ def test_not_a_direct_command(text):
         ("refactor the login function and add unit tests", "coding"),
         ("explain this stack trace from my spring boot api", "coding"),
         ("what is the latest news about ISRO", "research"),
-        ("remind me every day at 9 to drink water", "automation"),
+        ("every day at 9 open vs code and chrome", "automation"),
         ("rename all the files in this folder", "file"),
         ("forget what I said about my address", "memory"),
         ("which ollama model is being used", "models"),

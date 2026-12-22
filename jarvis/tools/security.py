@@ -219,7 +219,8 @@ async def web_check(p: WebParams, ctx: ToolContext) -> ToolResult:
                 continue
             try:
                 extra = await getattr(lab.engines, engine)(url, set(), ctx.output)
-                report[engine] = {"status": "ok", "count": len(extra)}
+                partial = getattr(extra, "partial", "")
+                report[engine] = {"status": "partial", "count": len(extra), "reason": partial} if partial else {"status": "ok", "count": len(extra)}
                 found += extra
             except (EngineError, OSError, ValueError, KeyError) as exc:
                 report[engine] = {"status": "failed", "reason": str(exc)[:300]}

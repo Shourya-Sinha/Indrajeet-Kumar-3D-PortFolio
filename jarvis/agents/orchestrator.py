@@ -16,7 +16,7 @@ from ..providers.types import ChatRequest, Message, estimate_tokens
 from ..security.permissions import Requester
 from . import phrases
 from .definitions import AGENTS, CORE, DELEGATES, VOICE, Agent
-from .intent import Intent, parse
+from .intent import Intent, Step, detect_language, parse
 from .loop import BudgetExceeded, RunState, run_agent
 
 if TYPE_CHECKING:
@@ -49,10 +49,13 @@ class Orchestrator:
         old_text, old_source, old_id, at = self._recent
         if text == old_text and source == old_source and now - at < 1.5 and old_id in self.runs:
             return self.runs[old_id]  # a double press or an echo, not a second request
-        intent = parse(text)
+        workflow = self._app.automation.match(text) if source != "automation" else ""
+        intent = Intent("automation", [Step("workflow_run", {"workflow": workflow})], rule="workflow", language=detect_language(text)) if workflow else parse(text)
         if agent in AGENTS and AGENTS[agent].tools:
             intent = Intent(agent, language=intent.language, control=intent.control)
-        conversation_id = self.current = self._conversation(conversation_id, text)
+        conversation_id = self._conversation(conversation_id, text)
+        if source != "automation":  # work in the background does not take over the open conversation
+            self.current = conversation_id
         run_id = new_id("run")
         who = Requester(f"agent:{intent.agent}", source, run_id)
         run = RunState(run_id, conversation_id, text, source, intent.agent, who, intent.language, self._app.settings.current.active_project)
@@ -231,7 +234,7 @@ class Orchestrator:
             log.info("emergency stop, %s runs ended", others)
         else:
             app.bus.publish("voice.quiet", keep=run.id)  # the short confirmation may still be spoken
-            stopped = self.cancel_all(run.id)
+            stopped = self.cancel_all(run.id) + app.automation.cancel_all()
             active = len(app.executor.active)
             app.executor.cancel_all()
             app.processes.kill_all()

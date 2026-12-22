@@ -79,6 +79,7 @@ class Tool:
     returns: dict[str, Any] = field(default_factory=lambda: {"type": "string"})
     owner_only: bool = False  # controls in the UI that models never see
     serial: bool = False  # never run side by side with other calls, even though it only reads
+    repeatable: bool = True  # False when the same arguments mean something else next time, so no approval in advance
 
     def input_schema(self) -> dict[str, Any]:
         return compact_schema(self.params.model_json_schema())

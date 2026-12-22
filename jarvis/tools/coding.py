@@ -382,10 +382,10 @@ def tools() -> list[Tool]:
         Tool("code_search", "Search code", "Find text, symbols or files in the open project.", SearchParams, Level.READ, code_search, timeout_s=120, **common),
         Tool("trace_read", "Read a stack trace", "Show the project's own code behind an error or stack trace.", TraceParams, Level.READ, trace_read, timeout_s=60, **common),
         Tool("change_propose", "Prepare a change", "Prepare a change of one or more files as a diff. Writes nothing yet.", ProposeParams, Level.NORMAL, change_propose, timeout_s=60, returns=changed, **common),
-        Tool("change_apply", "Apply a change", "Ask the owner to apply a prepared change.", ChangeParams, Level.ELEVATED, change_apply, assess=_assess_apply, timeout_s=60, returns=changed, **common),
-        Tool("change_revert", "Undo a change", "Undo an applied change completely.", ChangeParams, Level.ELEVATED, change_revert, assess=_assess_revert, timeout_s=60, returns=changed, **common),
+        Tool("change_apply", "Apply a change", "Ask the owner to apply a prepared change.", ChangeParams, Level.ELEVATED, change_apply, assess=_assess_apply, repeatable=False, timeout_s=60, returns=changed, **common),
+        Tool("change_revert", "Undo a change", "Undo an applied change completely.", ChangeParams, Level.ELEVATED, change_revert, assess=_assess_revert, repeatable=False, timeout_s=60, returns=changed, **common),
         Tool("project_test", "Run tests", "Run the project's tests, build or style check and return the real result.", TestParams, Level.ELEVATED, project_test, assess=_assess_test, timeout_s=920, returns=tested, **child),
         Tool("git_info", "Read git", "Git status, history, diff, branches, one commit, or line history.", GitParams, Level.READ, git_info, timeout_s=70, **child),
-        Tool("git_commit", "Commit", "Commit changed files with a message.", CommitParams, Level.ELEVATED, git_commit, assess=_assess_commit, timeout_s=320, **child),
+        Tool("git_commit", "Commit", "Commit changed files with a message.", CommitParams, Level.ELEVATED, git_commit, assess=_assess_commit, repeatable=False, timeout_s=320, **child),
         Tool("code_review", "Collect a review", "Collect a diff with line numbers and suspicious places, to review it.", ReviewParams, Level.READ, code_review, assess=_assess_review, timeout_s=90, **child),
     ]  # fmt: skip

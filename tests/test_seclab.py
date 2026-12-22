@@ -19,7 +19,7 @@ from starlette.routing import Route
 from jarvis.core.net import guarded_client
 from jarvis.seclab import events
 from jarvis.seclab.deps import Package, fixed_versions, next_fix, packages_of, severity_of
-from jarvis.seclab.engines import EngineError, parse_defender
+from jarvis.seclab.engines import EngineError, EngineTimeout, parse_defender
 from jarvis.seclab.network import parse_ports
 from jarvis.seclab.rules import Finding
 from jarvis.seclab.service import STATEMENT, check_target, covers, merge
@@ -315,7 +315,7 @@ class TestOtherScanners:
 
         async def run(argv, cwd=None, on_output=None, good=(0,)):
             calls.append(argv)
-            target = next((a for i, a in enumerate(argv) if argv[i - 1] in ("--report-path", "--output-file", "--output", "-jsonl-export", "-quickout", "-oX")), None)
+            target = next((a for i, a in enumerate(argv) if argv[i - 1] in ("--report-path", "--output-file", "--output", "-output", "-quickout", "-oX")), None)
             key = next((k for k in reports if k in argv), None)
             if target and key:
                 Path(target).write_text(reports[key], encoding="utf-8")
@@ -353,10 +353,24 @@ class TestOtherScanners:
         found = await engines.nuclei("http://127.0.0.1", set(), print)
         assert found[0].severity == "medium" and found[0].file == "http://127.0.0.1/a"
         assert "-update-templates" in calls[0]  # a fresh installation has none
-        scan = calls[1]
-        assert "dos,fuzz" in " ".join(scan) and "-no-interactsh" in scan and scan[scan.index("-rate-limit") + 1] == "20"
+        for scan in calls[1:]:
+            assert "dos,fuzz" in " ".join(scan) and "default-login" in " ".join(scan) and "-no-interactsh" in scan and scan[scan.index("-rate-limit") + 1] == "40"
+        assert "exposure,misconfig,tech" in calls[1] and "-automatic-scan" in calls[2]  # never all templates at once
         await engines.nuclei("http://127.0.0.1", set(), print)
-        assert len(calls) == 3
+        assert len(calls) == 5
+
+    async def test_a_scan_that_ran_out_of_time_keeps_what_it_found_and_says_so(self, fake, monkeypatch):
+        engines, _, _ = fake
+
+        async def slow(argv, **_kw):
+            if "-output" in argv:
+                Path(argv[argv.index("-output") + 1]).write_text(json.dumps({"template-id": "a", "info": {"name": "Hole", "severity": "high"}, "matched-at": "http://x/"}) + '\n{"template-id": "b", "in')
+                raise EngineTimeout("It took longer than 600 s and was stopped.")
+            return ""
+
+        monkeypatch.setattr(engines, "_run", slow)
+        found = await engines.nuclei("http://x/", set(), print)
+        assert {f.title for f in found} == {"Hole"} and "Only a part" in found.partial
 
     async def test_nuclei_without_templates_is_a_failure(self, fake, monkeypatch):
         engines, _, reports = fake

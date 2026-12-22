@@ -351,6 +351,46 @@ def _remember(m):
     return Step("memory_save", {"text": text, "kind": kind})
 
 
+# -- reminders and timers ----------------------------------------------------------------------------------------
+def _remind(body: str) -> Step | None:
+    """'call mom at 5 pm' -> what and when. Without a time an agent asks for it."""
+    from ..automation.when import describe, split_schedule
+
+    rest, trigger = split_schedule(body)
+    if trigger is None or not rest or len(rest) > 250:
+        return None
+    text = re.sub(r"^(?:to|that|ki|कि)\s+", "", rest)
+    # The tool reads the time itself, so it gets it as a fixed date, not as "in 10 minutes" of some moment ago.
+    when = trigger["at"].replace("T", " ") if trigger["kind"] == "once" else describe(trigger)
+    return Step("reminder_set", {"text": text, "when": when})
+
+
+@rule("reminder", r"(?:remind me|set a reminder|reminder)(?: to| that| about| for|:)? (.{3,300})", r"(.{3,120}?),? remind me(?: to| that| about)? (.{2,250})")
+def _reminder(m):
+    return _remind(m[1] if m.lastindex == 1 else f"{m[1]} {m[2]}")
+
+
+@rule(
+    "reminder",
+    r"(?:mujhe |मुझे )?(.{3,120}?) (?:yaad dila(?:na|o|dena| dena)|remind kar(?:na|o|do| do| dena)|याद दिला(?:ना|ओ|देना| देना))(?: (?:ki|ke|कि))? (.{2,250})",
+    r"(?:mujhe |मुझे )?(.{3,300}?) (?:yaad dila(?:na|o|dena| dena)|remind kar(?:na|o|do| do| dena)|याद दिला(?:ना|ओ|देना| देना))",
+)
+def _reminder_hi(m):
+    body = m[1] if m.lastindex == 1 else f"{m[1]} {m[2]}"
+    return _remind(re.sub(r"\s(?:ki|ke liye|कि|के लिए|की)$", "", body))
+
+
+@rule("timer", r"(?:set |start |put )?(?:a |the )?timer (?:for |of )?(.{3,40})", r"(?:set |start )?(?:a |an )?(.{3,30}?) timer", r"(.{3,40}?) (?:ka |का )?(?:timer|टाइमर) (?:laga(?:o|do| do)|set karo|shuru karo|लगाओ|लगा दो|सेट करो)")
+def _timer(m):
+    from ..automation.when import duration
+
+    if (minutes := duration(m[1])) is None or minutes > 1440:
+        return None
+    length = m[1].strip()
+    text = f"{length} का टाइमर पूरा हुआ" if "टाइमर" in m[0] else f"{length} ka timer pura ho gaya" if re.search(r"\bka timer\b|timer (?:laga|set karo|shuru)", m[0]) else f"Your timer for {length} is over"
+    return Step("reminder_set", {"text": text, "when": f"in {length}"})
+
+
 @rule("git status", r"(?:check|show|run|what(?:'s| is))? ?(?:me )?(?:the |my )?git status(?: (?:in|on|using|from) (?:the )?(?:powershell|terminal|cmd|command prompt))?|git (?:ka )?status (?:dikhao|batao|check karo|दिखाओ|बताओ)|(?:(?:पावरशेल|टर्मिनल) में )?गिट स्टेटस (?:दिखाओ|बताओ|चेक करो)")
 def _git(_m):
     return Step("terminal_run", {"command": "git status"})
@@ -389,7 +429,7 @@ _TOPICS: dict[str, re.Pattern[str]] = {
     "file": re.compile(r"\bfiles?\b|\bfolders?\b|\bdocument|\bpdf\b|\brename\b|\borgani[sz]e\b|\bdownloads\b|\bresume\b|spreadsheet|\.docx?\b|\.xlsx?\b|\.txt\b|फ़?ाइल|फोल्डर"),
     "research": re.compile(r"\blatest\b|\bnews\b|\bresearch\b|\bcompare\b|\bfind out\b|\blook up\b|\bwho (?:is|was)\b|\bwhen (?:is|was|did)\b|\bprice of\b|\bwikipedia\b|\bsources?\b|\bonline\b|\bwebsite\b|https?://|खबर|समाचार"),
     "memory": re.compile(r"\bremember\b|\bforget\b|what do you know about me|\bmy (?:preference|notes?)|\bnotes?\b|yaad|याद|bhool"),
-    "automation": re.compile(r"\bevery (?:day|morning|evening|night|hour|week|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|\bschedule|\bremind|\bworkflow|\bautomat|roz |har din|हर दिन|रोज़"),
+    "automation": re.compile(r"\bevery (?:day|morning|evening|night|hour|week|weekday|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d+ (?:minutes?|hours?))|\bschedule|\bremind|\bworkflow|\broutine\b|\bautomat|\bwhenever\b|\bwhen a new (?:file|pdf|image|photo|document)|\broz\b|\bhar din\b|हर दिन|रोज़"),
     "models": re.compile(r"\bmodels?\b|\bollama\b|\bprovider\b|\bapi key\b|\bquota\b|\bgemini\b|\blocal only\b|\bswitch to (?:local|cloud)"),
 }  # fmt: skip
 
@@ -400,6 +440,8 @@ def choose_agent(text: str) -> tuple[str, bool]:
     scores = {name: len(pattern.findall(low)) for name, pattern in _TOPICS.items()}
     if scores["security"]:
         scores["security"] += 2  # security questions about a project mention code words too
+    if scores["automation"]:
+        scores["automation"] += 2  # "every day at 9 open ..." names the action as well
     ranked = sorted(scores.items(), key=lambda kv: -kv[1])
     if ranked[0][1] == 0:
         return "main", len(low.split()) < 14

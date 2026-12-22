@@ -31,6 +31,8 @@ _DONE: dict[str, tuple[str, str]] = {
     "press_keys": ("Ho gaya.", "हो गया।"),
     "scroll": ("Ho gaya.", "हो गया।"),
     "memory_save": ("Yaad rakhunga.", "याद रखूँगा।"),
+    "reminder_set": ("Theek hai, yaad dila dunga.", "ठीक है, याद दिला दूँगा।"),
+    "workflow_run": ("Ho gaya.", "हो गया।"),
     "screen_capture": ("Screenshot le liya.", "स्क्रीनशॉट ले लिया।"),
 }  # fmt: skip
 

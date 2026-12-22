@@ -261,6 +261,7 @@ class Research(Section):
 
 class Ui(Section):
     compact: bool = False
+    desktop_notices: bool = True  # Windows notifications for reminders and finished work
     panels: dict[str, list[str]] = Field(default_factory=dict)
     hidden_panels: list[str] = Field(default_factory=list)
 

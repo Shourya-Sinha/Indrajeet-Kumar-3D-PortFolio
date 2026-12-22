@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from .agents.orchestrator import Orchestrator
+from .automation.service import Automation
 from .coding.changes import ChangeService
 from .coding.projects import ProjectService
 from .config.paths import Paths
@@ -33,7 +34,7 @@ from .seclab.service import SecurityLab
 from .security.paths import PathPolicy
 from .security.permissions import PermissionEngine, Requester
 from .security.urls import UrlPolicy
-from .tools import coding, control, desktop, files, memory, security, system, terminal, web
+from .tools import automation, coding, control, desktop, files, memory, security, system, terminal, web
 from .tools.base import ToolRegistry
 from .tools.executor import ToolExecutor
 from .voice.service import VoiceService
@@ -74,9 +75,10 @@ class Jarvis:
         self.look_cache: dict[str, tuple[float, str]] = {}  # answers about screenshots, by picture and question
         self.tools = ToolRegistry()
         self.executor = ToolExecutor(self)
-        for module in (files, terminal, system, desktop, memory, coding, security, web, control):
+        for module in (files, terminal, system, desktop, memory, coding, security, web, automation, control):
             self.tools.add(*module.tools())
         self.orchestrator = Orchestrator(self)
+        self.automation = Automation(self)
         self.voice = VoiceService(self)
 
     @staticmethod
@@ -90,6 +92,21 @@ class Jarvis:
         if row and self.path_policy.allowed(row["path"]):
             return Path(row["path"])
         return None
+
+    def notify(self, title: str, text: str, *, speak: bool = True) -> None:
+        """Tells the owner something they did not just ask for: in the panel, on the desktop, and by voice."""
+        self.bus.publish("notification", title=title, text=text)
+        self.audit.log("notice", title, target=text[:300])
+        if self.settings.current.ui.desktop_notices and sys.platform == "win32" and self.loop:
+            self.spawn(self._toast(title, text), "desktop notice")
+        if speak and self.settings.current.voice.speak_replies != "never" and self.settings.current.voice.mode != "off":
+            self.voice.say(text)
+
+    async def _toast(self, title: str, text: str) -> None:
+        from .desktop.winsys import toast
+
+        if problem := await toast(self.processes, title, text):
+            log.info("Windows showed no notification: %s", problem)
 
     def spawn(self, coro: Any, name: str = "") -> asyncio.Task:
         """Background task that is kept alive, logged on failure and cancelled on shutdown."""
@@ -125,10 +142,12 @@ class Jarvis:
         self.spawn(self.monitor.run(), "system monitor")
         self.spawn(self._upkeep(), "upkeep")
         await self.voice.start()
+        self.spawn(self.automation.clock(), "workflow clock")
         self.audit.log("system", "JARVIS started")
 
     async def stop(self) -> None:
         await self.voice.stop()
+        self.automation.cancel_all()
         self.orchestrator.cancel_all()
         self.executor.cancel_all()
         self.permissions.cancel_pending()

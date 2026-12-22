@@ -35,7 +35,7 @@ AGENTS: dict[str, Agent] = {
         Agent(
             "main", "Main Orchestrator", "Answers general questions, plans tasks and hands parts to specialists.", "chat",
             "Plan first when a request has several parts. Hand specialist work to an agent with 'delegate' and combine the results. For simple questions just answer.",
-            ("delegate", "app_open", "web_open", "path_open", "file_search", "file_read", "terminal_run", "system_status", "memory_save", "memory_search", "notes_search", "web_search", "clock"),
+            ("delegate", "app_open", "web_open", "path_open", "file_search", "file_read", "terminal_run", "system_status", "memory_save", "memory_search", "notes_search", "web_search", "reminder_set", "clock", "volume", "brightness", "screen_lock", "power", "process_list", "process_stop"),
         ),
         Agent("router", "Intent Router", "Turns a sentence into a command or picks the right agent. Uses rules first, a small model when unsure.", "router", "", ()),
         Agent(
@@ -75,8 +75,8 @@ AGENTS: dict[str, Agent] = {
         ),
         Agent(
             "automation", "Automation Agent", "Creates and runs saved workflows.", "chat",
-            "Turn the request into a workflow with clear steps and a trigger. Use workflow_create once with all steps, then tell the owner what it does and when it runs.",
-            ("workflow_create", "workflow_list", "workflow_run", "workflow_update", "workflow_delete", "clock"), 10,
+            "Turn the request into a workflow with clear steps and a start. Use workflow_create once with all steps, then tell the owner what it does and when it runs. For a plain reminder use reminder_set.",
+            ("workflow_create", "workflow_list", "workflow_run", "workflow_update", "workflow_delete", "reminder_set", "clock"), 10,
         ),
         Agent(
             "memory", "Memory Agent", "Saves, finds and forgets what you told JARVIS.", "chat",

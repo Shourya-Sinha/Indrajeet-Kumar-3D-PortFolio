@@ -305,3 +305,11 @@ class TestSecurity:
     async def test_open_ports_name_their_programs(self, use):
         result = await use("port_scan")
         assert any(e["port"] == 135 for e in result.data["ports"]) and any(e["program"] for e in result.data["ports"])
+
+    async def test_notification(self, app, record_property):
+        """Servers may have no notification service; then JARVIS says so instead of failing."""
+        from jarvis.desktop.winsys import toast
+
+        problem = await toast(app.processes, "JARVIS", 'Tea is ready & "hot" <now>; $(1+1)')
+        record_property("notification", problem or "shown")
+        assert not problem or "notification" in problem.lower() or "0x" in problem.lower() or "Element not found" in problem, problem

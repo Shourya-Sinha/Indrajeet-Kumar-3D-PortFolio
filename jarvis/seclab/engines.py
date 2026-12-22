@@ -38,6 +38,16 @@ class EngineError(Exception):
     """The engine could not do its work. The message tells the owner what to change."""
 
 
+class EngineTimeout(EngineError):
+    pass
+
+
+class Results(list[Finding]):
+    """Findings of an engine that may have been stopped before it was done."""
+
+    partial = ""
+
+
 class Engines:
     def __init__(self, app: Jarvis) -> None:
         self._app = app
@@ -114,7 +124,7 @@ class Engines:
         limit = self._app.settings.current.security_lab.scan_timeout_s
         result = await self._app.processes.run(argv, cwd=str(cwd) if cwd else None, timeout=limit, env=self._env(), on_output=on_output, limit=20_000_000)
         if result.timed_out:
-            raise EngineError(f"It took longer than {limit:.0f} s and was stopped.")
+            raise EngineTimeout(f"It took longer than {limit:.0f} s and was stopped.")
         if result.exit_code not in good:
             lines = [line for line in result.output.strip().splitlines() if line.strip()]
             raise EngineError(f"It ended with code {result.exit_code}: {self._app.secrets.redact(' '.join(lines[-3:]))[:400]}")
@@ -380,20 +390,17 @@ class Engines:
             if problem := re.search(r"Failed to (?:install|update) nuclei templates: (.+)", text):  # it still ends without an error code
                 raise EngineError(f"Nuclei could not download its templates: {problem[1].strip()[:200]}. Try again later.")
             self._app.db.kv_set("nuclei.templates_at", time.time())
-        with tempfile.TemporaryDirectory(prefix="jarvis-scan-") as tmp:
-            report = Path(tmp) / "report.jsonl"
-            await self._run([exe, "-u", url, "-jsonl-export", str(report), "-silent", "-disable-update-check", "-no-interactsh", "-rate-limit", "20", "-concurrency", "5", "-exclude-tags", "dos,fuzz,fuzzing,intrusive,bruteforce,brute-force"], on_output=note)
-            lines = report.read_text(encoding="utf-8").splitlines() if report.exists() else []
-        out = []
-        for line in lines:
-            if not line.strip():
-                continue
-            entries = json.loads(line)
-            for r in entries if isinstance(entries, list) else [entries]:
-                info = r.get("info") or {}
-                severity = str(info.get("severity", "info")).lower()
-                refs = info.get("reference") or []
-                out.append(Finding(r["template-id"], str(info.get("name", r["template-id"]))[:300], severity if severity in SEVERITIES else "info", "high", "web", str(r.get("matched-at") or r.get("host", ""))[:300], 0, str(info.get("description", ""))[:300], str(info.get("remediation", ""))[:600], refs[0] if isinstance(refs, list) and refs else str(refs or ""), "nuclei"))
+        out = Results()
+        # All templates together need hours. First known mistakes in the setup, then what fits the technology of the site.
+        for what, choice in (("common mistakes", ["-tags", "exposure,misconfig,tech"]), ("known flaws of the detected technology", ["-automatic-scan"])):
+            note(f"Nuclei checks for {what}\n")
+            with tempfile.TemporaryDirectory(prefix="jarvis-scan-") as tmp:
+                report = Path(tmp) / "report.jsonl"
+                try:
+                    await self._run([exe, "-u", url, *choice, "-jsonl", "-output", str(report), "-silent", "-disable-update-check", "-no-interactsh", "-rate-limit", "40", "-concurrency", "10", "-timeout", "6", "-exclude-tags", "dos,fuzz,fuzzing,intrusive,bruteforce,brute-force,default-login"], on_output=note)
+                except EngineTimeout as exc:
+                    out.partial = f"{exc} Only a part of the checks for {what} was done."
+                out += _nuclei_findings(report.read_text(encoding="utf-8") if report.exists() else "")
         return out
 
     async def zap(self, url: str, kinds: set[str], note: Callable[[str], None]) -> list[Finding]:
@@ -424,6 +431,22 @@ class Engines:
             found = dict(service.attrib) if service is not None else {}
             out.append({"port": int(port.get("portid", 0)), "service": found.get("name", ""), "version": " ".join(x for x in (found.get("product"), found.get("version")) if x)})
         return out
+
+
+def _nuclei_findings(text: str) -> list[Finding]:
+    out: dict[tuple[str, str], Finding] = {}
+    for line in text.splitlines():
+        try:
+            r = json.loads(line)
+        except json.JSONDecodeError:
+            continue  # the last line of a run that was stopped
+        info = r.get("info") or {}
+        severity = str(info.get("severity", "info")).lower()
+        refs = info.get("reference") or []
+        name = str(info.get("name", r["template-id"])) + (f": {r['matcher-name']}" if r.get("matcher-name") else "")
+        place = str(r.get("matched-at") or r.get("host", ""))[:300]
+        out.setdefault((r["template-id"] + str(r.get("matcher-name", "")), place), Finding(r["template-id"], name[:300], severity if severity in SEVERITIES else "info", "high", "web", place, 0, " ".join(str(info.get("description", "")).split())[:300], " ".join(str(info.get("remediation", "")).split())[:600], refs[0] if isinstance(refs, list) and refs else str(refs or ""), "nuclei"))
+    return list(out.values())
 
 
 def _plain(html: str | None) -> str:
@@ -473,4 +496,4 @@ def parse_defender(text: str, target: Path) -> list[Finding]:
     return out
 
 
-__all__ = ["EngineError", "Engines", "defender_path", "mask", "parse_defender"]
+__all__ = ["EngineError", "EngineTimeout", "Engines", "Results", "defender_path", "mask", "parse_defender"]
