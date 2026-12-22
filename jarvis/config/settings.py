@@ -246,8 +246,10 @@ class Performance(Section):
 class SecurityLab(Section):
     active_testing: bool = False
     scan_timeout_s: float = Field(600.0, ge=10, le=7200)
-    use_osv: bool = True
+    use_osv: bool = True  # send names and versions of dependencies to the address below
+    osv_url: str = "https://api.osv.dev"
     online_rules: bool = False
+    engines_off: list[str] = Field(default_factory=list)
 
 
 class Research(Section):

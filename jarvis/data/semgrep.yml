@@ -1,0 +1,376 @@
+# JARVIS's own Semgrep rules. They follow data from a web request to the place where it does harm.
+rules:
+  - id: python-sql-injection
+    mode: taint
+    languages: [python]
+    severity: ERROR
+    message: Text from the request becomes part of an SQL statement.
+    metadata: {title: SQL injection, severity: high, confidence: high, cwe: 89, fix: "Pass values as parameters: execute('... WHERE id = %s', (value,))."}
+    pattern-sources: &python_sources
+      - pattern: request.args
+      - pattern: request.form
+      - pattern: request.values
+      - pattern: request.json
+      - pattern: request.data
+      - pattern: request.cookies
+      - pattern: request.headers
+      - pattern: request.get_json(...)
+      - pattern: request.GET
+      - pattern: request.POST
+      - pattern: request.query_params
+      - pattern: request.path_params
+      - pattern: request.body
+      - patterns:
+          - pattern-inside: |
+              @$APP.$METHOD(...)
+              def $F(..., $ARG, ...):
+                  ...
+          - pattern-not-inside: |
+              def $F(..., $ARG: int, ...):
+                  ...
+          - pattern-not-inside: |
+              def $F(..., $ARG: float, ...):
+                  ...
+          - pattern-not-inside: |
+              def $F(..., $ARG: bool, ...):
+                  ...
+          - pattern-not-inside: |
+              def $F(..., $ARG: UUID, ...):
+                  ...
+          - pattern-not-inside: |
+              def $F(..., $ARG: Session, ...):
+                  ...
+          - metavariable-regex: {metavariable: $METHOD, regex: "^(get|post|put|patch|delete|route)$"}
+          - pattern: $ARG
+    pattern-sanitizers: &python_numbers
+      - pattern: int(...)
+      - pattern: float(...)
+      - pattern: uuid.UUID(...)
+      - pattern: bool(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $C.execute($Q, ...)
+              - pattern: $C.executemany($Q, ...)
+              - pattern: $C.executescript($Q)
+              - pattern: $M.objects.raw($Q, ...)
+              - pattern: sqlalchemy.text($Q)
+          - focus-metavariable: $Q
+  - id: python-command-injection
+    mode: taint
+    languages: [python]
+    severity: ERROR
+    message: Text from the request becomes part of a shell command.
+    metadata: {title: Command injection, severity: critical, confidence: high, cwe: 78, fix: "Pass a list of arguments and leave shell=True out."}
+    pattern-sources: *python_sources
+    pattern-sanitizers:
+      - pattern: int(...)
+      - pattern: shlex.quote(...)
+    pattern-sinks:
+      - pattern: os.system(...)
+      - pattern: os.popen(...)
+      - pattern: subprocess.$F(..., shell=True, ...)
+      - pattern: eval(...)
+      - pattern: exec(...)
+  - id: python-path-traversal
+    mode: taint
+    languages: [python]
+    severity: ERROR
+    message: Text from the request decides which file is opened.
+    metadata: {title: Access to files outside the folder, severity: high, confidence: high, cwe: 22, fix: "Resolve the path, then check that it is still inside the intended folder; or use send_from_directory."}
+    pattern-sources: *python_sources
+    pattern-sanitizers:
+      - pattern: werkzeug.utils.secure_filename(...)
+      - pattern: secure_filename(...)
+      - pattern: os.path.basename(...)
+      - pattern: int(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: open($P, ...)
+              - pattern: flask.send_file($P, ...)
+              - pattern: send_file($P, ...)
+              - pattern: FileResponse($P, ...)
+              - pattern: shutil.$F($P, ...)
+              - pattern: os.remove($P)
+          - focus-metavariable: $P
+  - id: python-ssrf
+    mode: taint
+    languages: [python]
+    severity: ERROR
+    message: Text from the request decides which address the server contacts.
+    metadata: {title: Server contacts any address, severity: high, confidence: high, cwe: 918, fix: "Allow only known hosts and refuse private addresses."}
+    pattern-sources: *python_sources
+    pattern-sanitizers: *python_numbers
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: requests.$F($U, ...)
+              - pattern: httpx.$F($U, ...)
+              - pattern: urllib.request.urlopen($U, ...)
+          - focus-metavariable: $U
+  - id: python-unsafe-html
+    mode: taint
+    languages: [python]
+    severity: WARNING
+    message: Text from the request reaches the page or the template without escaping.
+    metadata: {title: Script injection in a page, severity: high, confidence: medium, cwe: 79, fix: "Render a template file and pass the value as a variable, so it is escaped."}
+    pattern-sources: *python_sources
+    pattern-sanitizers:
+      - pattern: html.escape(...)
+      - pattern: escape(...)
+      - pattern: int(...)
+    pattern-sinks:
+      - pattern: flask.render_template_string($X, ...)
+      - pattern: render_template_string($X, ...)
+      - pattern: markupsafe.Markup(...)
+      - pattern: Markup(...)
+      - pattern: mark_safe(...)
+      - pattern: HTMLResponse(...)
+      - pattern: HttpResponse(...)
+  - id: python-unsafe-load
+    mode: taint
+    languages: [python]
+    severity: ERROR
+    message: Data from the request is loaded in a way that can run code.
+    metadata: {title: Unsafe loading of data, severity: critical, confidence: high, cwe: 502, fix: "Use JSON for data from outside."}
+    pattern-sources: *python_sources
+    pattern-sinks:
+      - pattern: pickle.loads(...)
+      - pattern: pickle.load(...)
+      - pattern: yaml.load(...)
+      - pattern: yaml.unsafe_load(...)
+      - pattern: marshal.loads(...)
+
+  - id: js-sql-injection
+    mode: taint
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Text from the request becomes part of an SQL statement.
+    metadata: {title: SQL injection, severity: high, confidence: high, cwe: 89, fix: "Use placeholders ($1 or ?) and pass the values as an array."}
+    pattern-sources: &js_sources
+      - pattern: req.query
+      - pattern: req.params
+      - pattern: req.body
+      - pattern: req.headers
+      - pattern: req.cookies
+      - pattern: request.query
+      - pattern: request.params
+      - pattern: request.body
+      - pattern: ctx.request.body
+      - pattern: ctx.query
+      - pattern: event.queryStringParameters
+      - patterns:
+          - pattern-inside: "class $C { ... $F(..., @$D(...) $ARG: $T, ...) { ... } }"
+          - metavariable-regex: {metavariable: $D, regex: "^(Query|Param|Body|Headers)$"}
+          - pattern: $ARG
+    pattern-sanitizers: &js_numbers
+      - pattern: parseInt(...)
+      - pattern: Number(...)
+      - pattern: parseFloat(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $DB.query($Q, ...)
+              - pattern: $DB.execute($Q, ...)
+              - pattern: $DB.raw($Q, ...)
+              - pattern: $DB.$queryRawUnsafe($Q, ...)
+              - pattern: $DB.$executeRawUnsafe($Q, ...)
+          - focus-metavariable: $Q
+  - id: js-command-injection
+    mode: taint
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Text from the request becomes part of a shell command or of code.
+    metadata: {title: Command injection, severity: critical, confidence: high, cwe: 78, fix: "Use execFile or spawn with a list of arguments."}
+    pattern-sources: *js_sources
+    pattern-sanitizers: *js_numbers
+    pattern-sinks:
+      - pattern: exec(...)
+      - pattern: execSync(...)
+      - pattern: $CP.exec($X, ...)
+      - pattern: $CP.execSync(...)
+      - pattern: eval(...)
+      - pattern: new Function(...)
+  - id: js-path-traversal
+    mode: taint
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Text from the request decides which file is opened.
+    metadata: {title: Access to files outside the folder, severity: high, confidence: high, cwe: 22, fix: "Use path.resolve, then check that the result still starts with the intended folder."}
+    pattern-sources: *js_sources
+    pattern-sanitizers:
+      - pattern: path.basename(...)
+      - pattern: parseInt(...)
+      - pattern: Number(...)
+    pattern-sinks:
+      - pattern: fs.$F(...)
+      - pattern: fs.promises.$F(...)
+      - pattern: res.sendFile(...)
+      - pattern: res.download(...)
+      - pattern: createReadStream(...)
+  - id: js-ssrf
+    mode: taint
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Text from the request decides which address the server contacts.
+    metadata: {title: Server contacts any address, severity: high, confidence: high, cwe: 918, fix: "Allow only known hosts and refuse private addresses."}
+    pattern-sources: *js_sources
+    pattern-sanitizers: *js_numbers
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: fetch($U, ...)
+              - pattern: axios($U, ...)
+              - pattern: axios.$F($U, ...)
+              - pattern: http.get($U, ...)
+              - pattern: https.get($U, ...)
+          - focus-metavariable: $U
+  - id: js-reflected-html
+    mode: taint
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Text from the request is sent back as part of the page.
+    metadata: {title: Script injection in a page, severity: high, confidence: medium, cwe: 79, fix: "Render it through the template engine, or escape it first."}
+    pattern-sources: *js_sources
+    pattern-sanitizers:
+      - pattern: escapeHtml(...)
+      - pattern: DOMPurify.sanitize(...)
+      - pattern: encodeURIComponent(...)
+      - pattern: parseInt(...)
+      - pattern: Number(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: res.send(`...${$X}...`)
+              - pattern: res.send($A + $X)
+              - pattern: res.write(`...${$X}...`)
+              - pattern: res.end(`...${$X}...`)
+  - id: js-nosql-injection
+    mode: taint
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: An object from the request is used as a database filter, so operators such as $ne can slip in.
+    metadata: {title: Database filter from the request, severity: high, confidence: medium, cwe: 943, fix: "Turn the value into text first, for example String(req.body.name)."}
+    pattern-sources:
+      - pattern: req.body
+      - pattern: req.query
+    pattern-sanitizers:
+      - pattern: String(...)
+      - pattern: $X.toString(...)
+      - pattern: Number(...)
+      - pattern: parseInt(...)
+      - pattern: new ObjectId(...)
+    pattern-sinks:
+      - pattern: $M.findOne(...)
+      - pattern: $M.find(...)
+      - pattern: $M.updateOne(...)
+      - pattern: $M.deleteOne(...)
+
+  - id: java-sql-injection
+    mode: taint
+    languages: [java]
+    severity: ERROR
+    message: Text from the request becomes part of an SQL statement.
+    metadata: {title: SQL injection, severity: high, confidence: high, cwe: 89, fix: "Use a PreparedStatement or named parameters (:id)."}
+    pattern-sources: &java_sources
+      - pattern: (HttpServletRequest $R).getParameter(...)
+      - pattern: (HttpServletRequest $R).getHeader(...)
+      - patterns:
+          - pattern-either:
+              - pattern-inside: "$T $F(..., @RequestParam $A $ARG, ...) { ... }"
+              - pattern-inside: "$T $F(..., @RequestParam(...) $A $ARG, ...) { ... }"
+              - pattern-inside: "$T $F(..., @PathVariable $A $ARG, ...) { ... }"
+              - pattern-inside: "$T $F(..., @PathVariable(...) $A $ARG, ...) { ... }"
+              - pattern-inside: "$T $F(..., @RequestBody $A $ARG, ...) { ... }"
+              - pattern-inside: "$T $F(..., @RequestHeader(...) $A $ARG, ...) { ... }"
+          - metavariable-regex: {metavariable: $A, regex: "^(?!Long$|Integer$|int$|long$|UUID$|Boolean$|boolean$).*"}
+          - pattern: $ARG
+    pattern-sanitizers: &java_numbers
+      - pattern: Integer.parseInt(...)
+      - pattern: Long.parseLong(...)
+      - pattern: UUID.fromString(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $S.executeQuery($Q)
+              - pattern: $S.executeUpdate($Q)
+              - pattern: $S.execute($Q)
+              - pattern: $J.queryForObject($Q, ...)
+              - pattern: $J.queryForList($Q, ...)
+              - pattern: $J.query($Q, ...)
+              - pattern: $J.update($Q, ...)
+              - pattern: $E.createQuery($Q, ...)
+              - pattern: $E.createNativeQuery($Q, ...)
+          - focus-metavariable: $Q
+  - id: java-command-injection
+    mode: taint
+    languages: [java]
+    severity: ERROR
+    message: Text from the request becomes part of a command.
+    metadata: {title: Command injection, severity: critical, confidence: high, cwe: 78, fix: "Pass each argument separately to ProcessBuilder and avoid a shell."}
+    pattern-sources: *java_sources
+    pattern-sanitizers: *java_numbers
+    pattern-sinks:
+      - pattern: Runtime.getRuntime().exec(...)
+      - pattern: new ProcessBuilder(...)
+  - id: java-path-traversal
+    mode: taint
+    languages: [java]
+    severity: ERROR
+    message: Text from the request decides which file is opened.
+    metadata: {title: Access to files outside the folder, severity: high, confidence: high, cwe: 22, fix: "Normalize the path, then check that it still starts with the intended folder."}
+    pattern-sources: *java_sources
+    pattern-sanitizers: *java_numbers
+    pattern-sinks:
+      - pattern: new File(...)
+      - pattern: Paths.get(...)
+      - pattern: Path.of(...)
+      - pattern: new FileInputStream(...)
+      - pattern: new FileSystemResource(...)
+  - id: java-ssrf
+    mode: taint
+    languages: [java]
+    severity: ERROR
+    message: Text from the request decides which address the server contacts.
+    metadata: {title: Server contacts any address, severity: high, confidence: high, cwe: 918, fix: "Allow only known hosts and refuse private addresses."}
+    pattern-sources: *java_sources
+    pattern-sanitizers: *java_numbers
+    pattern-sinks:
+      - pattern: new URL(...)
+      - patterns:
+          - pattern-either:
+              - pattern: $R.getForObject($U, ...)
+              - pattern: $R.getForEntity($U, ...)
+              - pattern: $R.exchange($U, ...)
+          - focus-metavariable: $U
+
+  - id: php-injection
+    mode: taint
+    languages: [php]
+    severity: ERROR
+    message: Text from the request reaches a query, a command, a file name or the page.
+    metadata: {title: Unchecked input, severity: high, confidence: high, cwe: 20, fix: "Use prepared statements for queries, escapeshellarg for commands and htmlspecialchars for output."}
+    pattern-sources:
+      - pattern: $_GET
+      - pattern: $_POST
+      - pattern: $_REQUEST
+      - pattern: $_COOKIE
+    pattern-sanitizers:
+      - pattern: intval(...)
+      - pattern: htmlspecialchars(...)
+      - pattern: htmlentities(...)
+      - pattern: escapeshellarg(...)
+      - pattern: basename(...)
+      - pattern: (int)$X
+    pattern-sinks:
+      - patterns: [{pattern: "$D->query($Q, ...)"}, {focus-metavariable: $Q}]
+      - patterns: [{pattern: "mysqli_query($C, $Q, ...)"}, {focus-metavariable: $Q}]
+      - pattern: system(...)
+      - pattern: shell_exec(...)
+      - pattern: exec(...)
+      - pattern: passthru(...)
+      - pattern: echo ...;
+      - pattern: include $F;
+      - pattern: require $F;
+      - pattern: unserialize(...)

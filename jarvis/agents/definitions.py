@@ -49,7 +49,7 @@ AGENTS: dict[str, Agent] = {
             "coding", "Coding Agent", "Reads, changes, tests and reviews projects.", "coding",
             "Work on the open project. Look before you change: project_overview, code_search, file_read. Propose every change with change_propose: explain why, include complete new content for the parts you touch. "
             "After the owner applies it, run project_test. Only call a change correct when the tests ran and passed; otherwise say it is untested. Report the changed files and the test result.",
-            ("project_overview", "code_search", "file_read", "change_propose", "change_apply", "project_test", "git_info", "git_commit", "code_review", "terminal_run", "project_open", "change_revert"), 24,
+            ("project_overview", "code_search", "file_read", "trace_read", "change_propose", "change_apply", "project_test", "git_info", "git_commit", "code_review", "terminal_run", "project_open", "change_revert"), 24,
         ),
         Agent(
             "security", "Security Agent", "Finds and explains security problems with real scanners.", "security",

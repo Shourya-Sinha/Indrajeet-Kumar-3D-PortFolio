@@ -10,6 +10,8 @@ from pathlib import Path
 from typing import Any
 
 from .agents.orchestrator import Orchestrator
+from .coding.changes import ChangeService
+from .coding.projects import ProjectService
 from .config.paths import Paths
 from .config.secrets import SecretStore
 from .config.settings import SettingsStore
@@ -28,7 +30,7 @@ from .providers.router import ModelRouter
 from .security.paths import PathPolicy
 from .security.permissions import PermissionEngine, Requester
 from .security.urls import UrlPolicy
-from .tools import control, desktop, files, memory, system, terminal
+from .tools import coding, control, desktop, files, memory, system, terminal
 from .tools.base import ToolRegistry
 from .tools.executor import ToolExecutor
 from .voice.service import VoiceService
@@ -60,11 +62,13 @@ class Jarvis:
         self.models = ModelManager(self)
         self.memory = MemoryStore(self)
         self.documents = DocumentIndex(self)
+        self.projects = ProjectService(self)
+        self.changes = ChangeService(self)
         self.desktop = Desktop(self)
         self.look_cache: dict[str, tuple[float, str]] = {}  # answers about screenshots, by picture and question
         self.tools = ToolRegistry()
         self.executor = ToolExecutor(self)
-        for module in (files, terminal, system, desktop, memory, control):
+        for module in (files, terminal, system, desktop, memory, coding, control):
             self.tools.add(*module.tools())
         self.orchestrator = Orchestrator(self)
         self.voice = VoiceService(self)
