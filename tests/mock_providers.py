@@ -54,6 +54,8 @@ class MockProviders:
                 Route("/gemini/v1beta/models/{call:path}", self.gemini, methods=["POST"]),
                 Route("/gemini/v1beta/models", self.gemini_models),
                 Route("/ollama/api/{call}", self.ollama, methods=["GET", "POST", "DELETE"]),
+                Route("/osv/v1/querybatch", self.osv_query, methods=["POST"]),
+                Route("/osv/v1/vulns/{id}", self.osv_vuln),
             ]
         )
         with socket.socket() as s:
@@ -233,6 +235,22 @@ class MockProviders:
         if not self._key_ok(request):
             return JSONResponse({"error": {"code": 400, "message": "API key not valid."}}, 400)
         return JSONResponse({"models": [{"name": "models/gem-a", "displayName": "Gem A", "inputTokenLimit": 1000, "supportedGenerationMethods": ["generateContent"]}]})
+
+    # -- osv.dev --------------------------------------------------------------------------------
+    async def osv_query(self, request: Request) -> Response:
+        queries = (await request.json())["queries"]
+        self.requests.append({"model": "osv", "body": queries, "headers": dict(request.headers), "at": time.time()})
+        flask = {"vulns": [{"id": "GHSA-m2qf-hxjv-5gpq"}, {"id": "PYSEC-2023-62"}]}
+        return JSONResponse({"results": [flask if q["package"]["name"] == "flask" and q["version"] < "2.2.5" else {} for q in queries]})
+
+    async def osv_vuln(self, request: Request) -> Response:
+        affected = [{"package": {"name": "flask", "ecosystem": "PyPI"}, "ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": "2.2.5"}]}]}]
+        records = {
+            "GHSA-m2qf-hxjv-5gpq": {"summary": "Flask may send the session cookie to other clients", "aliases": ["CVE-2023-30861"], "database_specific": {"severity": "HIGH"}},
+            "PYSEC-2023-62": {"details": "Flask is a web framework.", "aliases": ["CVE-2023-30861", "GHSA-m2qf-hxjv-5gpq"]},
+        }
+        name = request.path_params["id"]
+        return JSONResponse({"id": name, "affected": affected, **records[name]})
 
     # -- Ollama ---------------------------------------------------------------------------------
     async def ollama(self, request: Request) -> Response:

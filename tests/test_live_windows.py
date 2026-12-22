@@ -278,3 +278,30 @@ class TestVoice:
                 break
             await asyncio.sleep(0.05)
         assert app.estop.active
+
+
+class TestSecurity:
+    async def test_windows_logs_and_settings_are_read(self, app, use, record_property):
+        """The reading script on real Windows: every part either answers or says why it could not."""
+        result = await use("events_check", hours=48)
+        record_property("events", result.content[:3000])
+        assert result.ok and "Firewall:" in result.content and "programs start with Windows" in result.content and "scheduled tasks" in result.content
+
+    async def test_defender_reports_without_acting(self, app, use, record_property):
+        from jarvis.seclab.engines import defender_path
+
+        if defender_path() is None:
+            pytest.skip("this Windows has no Defender")
+        folder = app.work / "mail"
+        folder.mkdir()
+        # The official antivirus test file. The protection of a normal computer may remove it at once.
+        (folder / "test.com").write_bytes(b"X5O!P%@AP[4\\PZX54(P^)7CC)7}" + b"$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*")
+        result = await use("malware_scan", path=str(folder))
+        record_property("defender", result.content[:2500])
+        assert result.data["engines"]["yara"]["status"] == "ok" or not (folder / "test.com").exists()
+        if result.data["engines"]["defender"]["status"] == "ok":
+            assert any("EICAR" in f["title"] for f in app.security.findings(category="malware")) and (folder / "test.com").exists()
+
+    async def test_open_ports_name_their_programs(self, use):
+        result = await use("port_scan")
+        assert any(e["port"] == 135 for e in result.data["ports"]) and any(e["program"] for e in result.data["ports"])

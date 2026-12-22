@@ -64,6 +64,7 @@ addopts = "-q --strict-markers"
 markers = [
   "live_desktop: drives a real Windows desktop (set JARVIS_LIVE_DESKTOP=1)",
   "speech_models: needs real speech model files (set JARVIS_SPEECH_MODELS)",
+  "live_scanners: runs the real security scanners (set JARVIS_LIVE_SCANNERS=1; missing ones fail)",
   "live_speech: downloads and uses the real speech models (set JARVIS_LIVE_SPEECH to a folder)",
   "browser: needs a Chromium-family browser",
   "docker: needs a running Docker engine",

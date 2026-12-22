@@ -27,10 +27,11 @@ from .memory.documents import DocumentIndex
 from .memory.store import MemoryStore
 from .providers.manager import ModelManager
 from .providers.router import ModelRouter
+from .seclab.service import SecurityLab
 from .security.paths import PathPolicy
 from .security.permissions import PermissionEngine, Requester
 from .security.urls import UrlPolicy
-from .tools import coding, control, desktop, files, memory, system, terminal
+from .tools import coding, control, desktop, files, memory, security, system, terminal
 from .tools.base import ToolRegistry
 from .tools.executor import ToolExecutor
 from .voice.service import VoiceService
@@ -64,11 +65,12 @@ class Jarvis:
         self.documents = DocumentIndex(self)
         self.projects = ProjectService(self)
         self.changes = ChangeService(self)
+        self.security = SecurityLab(self)
         self.desktop = Desktop(self)
         self.look_cache: dict[str, tuple[float, str]] = {}  # answers about screenshots, by picture and question
         self.tools = ToolRegistry()
         self.executor = ToolExecutor(self)
-        for module in (files, terminal, system, desktop, memory, coding, control):
+        for module in (files, terminal, system, desktop, memory, coding, security, control):
             self.tools.add(*module.tools())
         self.orchestrator = Orchestrator(self)
         self.voice = VoiceService(self)

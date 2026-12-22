@@ -65,6 +65,11 @@ class Engines:
         info = self.info[engine]
         if engine in self._app.settings.current.security_lab.engines_off:
             return False, "Switched off in the settings."
+        if engine in ("osv", "osv-scanner"):
+            if self._app.settings.current.routing.local_only:
+                return False, "Local-only mode is on, so the names of your dependencies are not looked up online."
+            if not self._app.settings.current.security_lab.use_osv:
+                return False, "Looking up dependencies online is switched off in the settings."
         if engine == "defender":
             return (True, "") if defender_path() else (False, "Microsoft Defender is part of Windows." if sys.platform != "win32" else "Defender's command line tool was not found.")
         if module := info.get("module"):
@@ -73,8 +78,6 @@ class Engines:
             return (True, "") if importlib.util.find_spec(module) else (False, f"Not installed. {info['install']}")
         if info.get("programs"):
             return (True, "") if self.program(engine) else (False, f"Not installed. {info['install']}")
-        if engine == "osv" and not self._app.settings.current.security_lab.use_osv:
-            return False, "Looking up dependencies online is switched off in the settings."
         return True, ""
 
     async def status(self) -> list[dict[str, Any]]:
@@ -370,9 +373,14 @@ class Engines:
 
     # -- running websites and hosts --------------------------------------------------------------
     async def nuclei(self, url: str, kinds: set[str], note: Callable[[str], None]) -> list[Finding]:
+        exe = self.program("nuclei") or "nuclei"
+        if time.time() - self._app.db.kv_get("nuclei.templates_at", 0) > 7 * 86400:
+            note("Nuclei gets its current templates\n")  # it does not do this by itself when update checks are off
+            await self._run([exe, "-update-templates", "-silent"])
+            self._app.db.kv_set("nuclei.templates_at", time.time())
         with tempfile.TemporaryDirectory(prefix="jarvis-scan-") as tmp:
             report = Path(tmp) / "report.jsonl"
-            await self._run([self.program("nuclei") or "nuclei", "-u", url, "-jsonl-export", str(report), "-silent", "-disable-update-check", "-no-interactsh", "-rate-limit", "20", "-concurrency", "5", "-exclude-tags", "dos,fuzz,fuzzing,intrusive,bruteforce,brute-force"], on_output=note)
+            await self._run([exe, "-u", url, "-jsonl-export", str(report), "-silent", "-disable-update-check", "-no-interactsh", "-rate-limit", "20", "-concurrency", "5", "-exclude-tags", "dos,fuzz,fuzzing,intrusive,bruteforce,brute-force"], on_output=note)
             lines = report.read_text(encoding="utf-8").splitlines() if report.exists() else []
         out = []
         for line in lines:
