@@ -1,0 +1,22 @@
+{
+  "vs code": ["Visual Studio Code", "code"], "vscode": ["Visual Studio Code", "code"], "visual studio code": ["Visual Studio Code", "code"],
+  "code": ["Visual Studio Code", "code"], "visual studio": ["Visual Studio 2026", "Visual Studio 2022", "devenv"],
+  "chrome": ["Google Chrome", "chrome"], "google chrome": ["Google Chrome", "chrome"], "edge": ["Microsoft Edge", "msedge"],
+  "microsoft edge": ["Microsoft Edge", "msedge"], "firefox": ["Firefox", "firefox"], "brave": ["Brave", "brave"],
+  "notepad": ["Notepad", "notepad"], "calculator": ["Calculator", "calc"], "calc": ["Calculator", "calc"],
+  "paint": ["Paint", "mspaint"], "file explorer": ["File Explorer", "explorer"], "explorer": ["File Explorer", "explorer"],
+  "files": ["File Explorer", "explorer"], "my computer": ["File Explorer", "explorer"],
+  "powershell": ["Windows PowerShell", "PowerShell 7 (x64)", "powershell"], "terminal": ["Terminal", "Windows Terminal", "wt", "Windows PowerShell", "powershell"],
+  "windows terminal": ["Terminal", "Windows Terminal", "wt"], "command prompt": ["Command Prompt", "cmd"], "cmd": ["Command Prompt", "cmd"],
+  "git bash": ["Git Bash"], "settings": ["Settings", "ms-settings:"], "task manager": ["Task Manager", "taskmgr"],
+  "control panel": ["Control Panel", "control"], "snipping tool": ["Snipping Tool", "snippingtool"], "camera": ["Camera"],
+  "photos": ["Photos"], "word": ["Word", "winword"], "excel": ["Excel", "excel"], "powerpoint": ["PowerPoint", "powerpnt"],
+  "outlook": ["Outlook", "Outlook (new)", "outlook"], "onenote": ["OneNote"], "teams": ["Microsoft Teams"], "zoom": ["Zoom Workplace", "Zoom"],
+  "slack": ["Slack"], "discord": ["Discord"], "telegram": ["Telegram Desktop", "Telegram"], "whatsapp": ["WhatsApp"],
+  "spotify": ["Spotify"], "vlc": ["VLC media player", "vlc"], "postman": ["Postman"], "docker": ["Docker Desktop"],
+  "docker desktop": ["Docker Desktop"], "android studio": ["Android Studio"], "intellij": ["IntelliJ IDEA", "IntelliJ IDEA Community Edition"],
+  "intellij idea": ["IntelliJ IDEA", "IntelliJ IDEA Community Edition"], "pycharm": ["PyCharm", "PyCharm Community Edition"],
+  "webstorm": ["WebStorm"], "eclipse": ["Eclipse"], "mongodb compass": ["MongoDBCompass", "MongoDB Compass"], "dbeaver": ["DBeaver"],
+  "mysql workbench": ["MySQL Workbench"], "notion": ["Notion"], "obsidian": ["Obsidian"], "burp suite": ["Burp Suite Community Edition", "Burp Suite Professional"],
+  "wireshark": ["Wireshark"], "virtualbox": ["Oracle VirtualBox", "Oracle VM VirtualBox"], "vmware": ["VMware Workstation Pro"]
+}
