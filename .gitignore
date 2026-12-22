@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# UI build output (built by install scripts, never committed)
+node_modules/
+ui/dist/
+jarvis/web/
+*.tsbuildinfo
+
+# Runtime data and secrets: JARVIS keeps these in the user data folder, not here
+.jarvis-home/
+*.log
+.env
+.env.*
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
