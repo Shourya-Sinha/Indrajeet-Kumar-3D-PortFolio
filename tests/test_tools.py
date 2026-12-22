@@ -1,0 +1,251 @@
+"""The execution pipeline and the file, terminal and system tools."""
+
+import asyncio
+import os
+import sys
+import zipfile
+
+import pytest
+from pydantic import Field
+
+from jarvis.security.levels import Assessment, Level
+from jarvis.security.permissions import Requester
+from jarvis.tools.base import NoParams, Params, Tool, ToolResult
+from jarvis.tools.terminal import shell_argv
+
+AGENT = Requester("agent:test", run_id="run_1")
+WINDOWS = sys.platform == "win32"
+
+
+def status(app):
+    return app.db.one("SELECT * FROM tool_calls ORDER BY started_at DESC, rowid DESC LIMIT 1")["status"]
+
+
+class TestPipeline:
+    async def test_unknown_tool_and_bad_arguments_are_recorded(self, app):
+        assert not (await app.executor.execute("nope", {}, AGENT)).ok
+        result = await app.executor.execute("file_read", {"path": "a", "surprise": 1}, AGENT)
+        assert not result.ok and "surprise" in result.summary
+        assert app.db.scalar("SELECT COUNT(*) FROM tool_calls") == 2
+        assert len(app.audit.search(kind="tool")) == 2
+
+    async def test_denied_action_never_reaches_the_handler(self, app, approve):
+        ran = []
+
+        async def handler(p, ctx):
+            ran.append(1)
+            return ToolResult("ran")
+
+        app.tools.add(Tool("danger", "Danger", "", NoParams, Level.CRITICAL, handler, "test", "in process"))
+        approve(False)
+        result = await app.executor.execute("danger", {}, AGENT)
+        assert not result.ok and not ran and status(app) == "denied"
+
+    async def test_timeout(self, app):
+        async def handler(p, ctx):
+            await asyncio.sleep(30)
+
+        app.tools.add(Tool("slow", "Slow", "", NoParams, Level.READ, handler, "test", "in process", timeout_s=0.1))
+        result = await app.executor.execute("slow", {}, AGENT)
+        assert not result.ok and "0 s" in result.summary and status(app) == "timeout"
+
+    async def test_emergency_stop_ends_a_running_tool(self, app):
+        started = asyncio.Event()
+
+        async def handler(p, ctx):
+            started.set()
+            await asyncio.sleep(30)
+
+        app.tools.add(Tool("slow", "Slow", "", NoParams, Level.NORMAL, handler, "test", "in process"))
+        task = asyncio.create_task(app.executor.execute("slow", {}, AGENT))
+        await started.wait()
+        app.estop.trigger("test")
+        result = await asyncio.wait_for(task, 2)
+        assert not result.ok and status(app) == "cancelled" and not app.executor.active
+        assert not (await app.executor.execute("slow", {}, AGENT)).ok  # still latched
+
+    async def test_target_that_changes_during_approval_is_refused(self, app, approve):
+        state = {"target": "first"}
+
+        class P(Params):
+            x: int = Field(1)
+
+        async def handler(p, ctx):
+            raise AssertionError("must not run")
+
+        def assess(p, ctx):
+            target = state["target"]
+            state["target"] = "second"
+            return Assessment(Level.ELEVATED, "act", target)
+
+        app.tools.add(Tool("shifty", "Shifty", "", P, Level.ELEVATED, handler, "test", "in process", assess))
+        approve(True)
+        result = await app.executor.execute("shifty", {}, AGENT)
+        assert not result.ok and "changed after you approved" in result.summary
+
+    async def test_crash_becomes_a_clear_error(self, app):
+        async def handler(p, ctx):
+            raise RuntimeError("boom")
+
+        app.tools.add(Tool("crash", "Crash", "", NoParams, Level.READ, handler, "test", "in process"))
+        result = await app.executor.execute("crash", {}, AGENT)
+        assert not result.ok and "boom" in result.summary
+
+    async def test_every_tool_declares_a_complete_contract(self, app):
+        for tool in app.tools.all():
+            info = tool.describe(app)
+            assert info["name"] and info["description"] and info["method"] and info["timeout_s"] > 0
+            assert info["input_schema"]["type"] == "object" and info["output_schema"]
+            assert info["available"] or info["unavailable_reason"]
+
+
+class TestFiles:
+    async def run(self, app, tool, **args):
+        return await app.executor.execute(tool, args, AGENT)
+
+    async def test_write_read_edit_undo(self, app, approve):
+        approve(True)
+        assert (await self.run(app, "file_write", path="notes.txt", content="one\ntwo\n")).ok
+        assert "two" in (await self.run(app, "file_read", path="notes.txt")).content
+        assert (await self.run(app, "file_edit", path="notes.txt", old_text="two", new_text="three")).ok
+        assert (app.work / "notes.txt").read_text() == "one\nthree\n"
+        assert (await self.run(app, "file_undo")).ok
+        assert (app.work / "notes.txt").read_text() == "one\ntwo\n"
+
+    async def test_nothing_changes_without_approval(self, app, approve):
+        approve(False)
+        (app.work / "a.txt").write_text("keep")
+        for tool, args in (
+            ("file_write", {"path": "a.txt", "content": "x", "overwrite": True}),
+            ("file_edit", {"path": "a.txt", "old_text": "keep", "new_text": "x"}),
+            ("file_move", {"source": "a.txt", "destination": "b.txt"}),
+            ("file_delete", {"path": "a.txt"}),
+        ):
+            assert not (await self.run(app, tool, **args)).ok
+        assert (app.work / "a.txt").read_text() == "keep" and len(list(app.work.iterdir())) == 1
+
+    async def test_never_overwrites_by_accident(self, app, approve):
+        approve(True)
+        (app.work / "a.txt").write_text("A")
+        (app.work / "b.txt").write_text("B")
+        assert not (await self.run(app, "file_write", path="a.txt", content="x")).ok
+        assert not (await self.run(app, "file_move", source="a.txt", destination="b.txt")).ok
+        assert (app.work / "b.txt").read_text() == "B"
+
+    async def test_edit_must_match_once_and_keeps_line_endings(self, app, approve):
+        approve(True)
+        (app.work / "w.txt").write_bytes(b"a\r\nb\r\nb\r\n")
+        assert "2 times" in (await self.run(app, "file_edit", path="w.txt", old_text="b", new_text="c")).summary
+        assert (await self.run(app, "file_edit", path="w.txt", old_text="a\nb", new_text="x\ny")).ok
+        assert (app.work / "w.txt").read_bytes() == b"x\r\ny\r\nb\r\n"
+
+    async def test_search_names_and_content_skips_protected_files(self, app):
+        (app.work / "Report 2026.txt").write_text("budget for Patna office")
+        (app.work / ".env").write_text("budget=secret")
+        (app.work / "node_modules").mkdir()
+        (app.work / "node_modules" / "report.txt").write_text("budget")
+        names = await self.run(app, "file_search", query="report 2026")
+        assert [os.path.basename(h["path"]) for h in names.data["hits"]] == ["Report 2026.txt"]
+        inside = await self.run(app, "file_search", query="budget", where="content")
+        assert len(inside.data["hits"]) == 1 and inside.data["hits"][0]["line"] == 1
+
+    async def test_organize_plans_first_then_moves_and_undoes(self, app, approve):
+        for name in ("a.png", "b.pdf", "c.xyz"):
+            (app.work / name).write_text(name)
+        plan = await self.run(app, "folder_organize", path=str(app.work))
+        assert plan.data["moves"] == 3 and (app.work / "a.png").exists()
+        approve(True)
+        assert (await self.run(app, "folder_organize", path=str(app.work), apply=True)).ok
+        assert (app.work / "Images" / "a.png").exists() and not (app.work / "a.png").exists()
+        assert (await self.run(app, "file_undo")).ok
+        assert sorted(p.name for p in app.work.iterdir()) == ["a.png", "b.pdf", "c.xyz"]
+
+    async def test_delete_uses_the_trash_and_names_the_target(self, app, approve, monkeypatch):
+        import send2trash
+
+        gone = []
+        monkeypatch.setattr(send2trash, "send2trash", lambda p: (gone.append(p), os.unlink(p)))
+        (app.work / "old.txt").write_text("x")
+        approve(True)
+        assert (await self.run(app, "file_delete", path="old.txt")).ok and gone
+        row = app.db.one("SELECT * FROM approvals")
+        assert "old.txt" in row["target"] and row["level"] == 4
+
+    async def test_authorized_folder_itself_cannot_be_deleted(self, app, approve):
+        approve(True)
+        assert "cannot be deleted" in (await self.run(app, "file_delete", path=str(app.work))).summary
+
+    async def test_office_documents_and_binary(self, app):
+        with zipfile.ZipFile(app.work / "d.docx", "w") as z:
+            z.writestr("word/document.xml", '<w:document xmlns:w="u"><w:p><w:t>नमस्ते</w:t></w:p><w:p><w:t>Hello</w:t></w:p></w:document>')
+        assert (await self.run(app, "file_read", path="d.docx")).content == "नमस्ते\nHello"
+        with zipfile.ZipFile(app.work / "bomb.docx", "w") as z:
+            z.writestr("word/document.xml", '<!DOCTYPE x [<!ENTITY a "b">]><x>&a;</x>')
+        assert "not allowed" in (await self.run(app, "file_read", path="bomb.docx")).summary
+        (app.work / "x.bin").write_bytes(b"\x00\x01")
+        assert "binary" in (await self.run(app, "file_read", path="x.bin")).summary
+
+
+class TestTerminal:
+    async def test_reading_command_runs_without_asking(self, app):
+        (app.work / "hello.txt").write_text("x")
+        result = await app.executor.execute("terminal_run", {"command": "ls" if not WINDOWS else "Get-ChildItem | Select-Object Name"}, AGENT)
+        assert result.ok and "hello.txt" in result.content and result.untrusted
+
+    async def test_program_needs_approval_and_reports_the_real_exit_code(self, app, approve):
+        approve(True)
+        result = await app.executor.execute("terminal_run", {"command": f'& "{sys.executable}" -c "raise SystemExit(4)"' if WINDOWS else f'"{sys.executable}" -c "raise SystemExit(4)"'}, AGENT)
+        assert not result.ok and result.data["exit_code"] == 4
+        assert app.db.scalar("SELECT COUNT(*) FROM approvals") == 1
+
+    async def test_forbidden_command_is_refused_without_asking(self, app):
+        result = await app.executor.execute("terminal_run", {"command": "rm -rf /" if not WINDOWS else "format c:"}, AGENT)
+        assert not result.ok and status(app) == "denied" and not app.permissions.pending()
+
+    async def test_folder_must_be_authorized(self, app, tmp_path):
+        result = await app.executor.execute("terminal_run", {"command": "ls", "folder": str(tmp_path)}, AGENT)
+        assert not result.ok and "outside" in result.summary
+
+    async def test_output_is_redacted(self, app, approve):
+        approve(True)
+        token = "ghp_" + "a1" * 18
+        result = await app.executor.execute("terminal_run", {"command": f"echo {token} > t.txt; cat t.txt"}, AGENT)
+        assert token not in result.content and token not in app.db.one("SELECT * FROM tool_calls")["result"]
+
+    async def test_live_output_events(self, app):
+        sub = app.bus.subscribe("tool.output")
+        await app.executor.execute("terminal_run", {"command": "echo streamed"}, AGENT)
+        assert "streamed" in (await asyncio.wait_for(sub.get(), 2)).data["text"]
+
+    def test_shell_arguments(self):
+        assert shell_argv("bash", "/bin/bash", "ls")[-2:] == ["-c", "ls"]
+        argv = shell_argv("powershell", "powershell", "git status")
+        assert "-NoProfile" in argv and "git status" in argv[-1] and "LASTEXITCODE" in argv[-1]
+
+
+class TestSystem:
+    async def test_status_and_processes_are_real(self, app):
+        result = await app.executor.execute("system_status", {}, AGENT)
+        assert result.ok and result.data["ram_total_mb"] > 100 and 0 <= result.data["cpu"] <= 100
+        listing = await app.executor.execute("process_list", {"name": "python", "limit": 50}, AGENT)
+        assert any(p["pid"] == os.getpid() for p in listing.data["processes"])
+
+    async def test_jarvis_cannot_stop_itself(self, app):
+        assert "cannot be stopped" in (await app.executor.execute("process_stop", {"pid": os.getpid()}, AGENT)).summary
+
+    async def test_stop_a_process_after_approval(self, app, approve):
+        proc = await asyncio.create_subprocess_exec(sys.executable, "-c", "import time; time.sleep(60)")
+        approve(True)
+        assert (await app.executor.execute("process_stop", {"pid": proc.pid}, AGENT)).ok
+        await asyncio.wait_for(proc.wait(), 5)
+
+    @pytest.mark.skipif(WINDOWS, reason="only shows the message for other systems")
+    async def test_windows_only_tools_say_so(self, app):
+        assert (await app.executor.execute("volume", {}, AGENT)).summary == "This works on Windows only."
+
+    async def test_shutdown_is_critical_and_named(self, app):
+        tool = app.tools.get("power")
+        from jarvis.tools.base import ToolContext
+
+        a = tool.assess(tool.params(action="shutdown"), ToolContext(app, AGENT, "c"))
+        assert a.level is Level.CRITICAL and a.confirm_phrase == "shutdown" and "30 s" in a.summary

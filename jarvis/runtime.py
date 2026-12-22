@@ -1,0 +1,90 @@
+"""Builds and owns every component. There is one runtime per process and one per data folder."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from pathlib import Path
+from typing import Any
+
+from .config.paths import Paths
+from .config.secrets import SecretStore
+from .config.settings import SettingsStore
+from .core import hardware
+from .core.audit import AuditLog
+from .core.db import Database
+from .core.estop import EmergencyStop
+from .core.events import EventBus
+from .core.metrics import Metrics
+from .core.process import ProcessRunner
+from .security.paths import PathPolicy
+from .security.permissions import PermissionEngine
+from .security.urls import UrlPolicy
+from .tools import files, system, terminal
+from .tools.base import ToolRegistry
+from .tools.executor import ToolExecutor
+
+log = logging.getLogger("jarvis")
+
+
+class Jarvis:
+    def __init__(self, home: str | Path | None = None, *, detect_hardware: bool = True) -> None:
+        self.paths = Paths(home).ensure()
+        self.settings = SettingsStore(self.paths.settings)
+        self.secrets = SecretStore(self.paths.home)
+        self.db = Database(self.paths.db)
+        self.bus = EventBus()
+        self.metrics = Metrics(self.db)
+        self.audit = AuditLog(self.db, self.bus, self.secrets.redact)
+        self.estop = EmergencyStop(self.bus, self.audit)
+        self.processes = ProcessRunner()
+        self.estop.on_trigger(self.processes.kill_all)
+        self.permissions = PermissionEngine(lambda: self.settings.current, self.db, self.bus, self.audit, self.estop)
+        self.path_policy = PathPolicy(lambda: self.settings.current, self.paths.home)
+        self.url_policy = UrlPolicy(self.settings.current.server.port)
+        self.hardware: dict[str, Any] = hardware.detect() if detect_hardware else {}
+        self.monitor = hardware.SystemMonitor(self)
+        self.loop: asyncio.AbstractEventLoop | None = None
+        self._tasks: set[asyncio.Task] = set()
+
+        self.tools = ToolRegistry()
+        self.executor = ToolExecutor(self)
+        for module in (files, terminal, system):
+            self.tools.add(*module.tools())
+
+    def active_project_path(self) -> Path | None:
+        project_id = self.settings.current.active_project
+        row = self.db.one("SELECT path FROM projects WHERE id=?", (project_id,)) if project_id else None
+        if row and self.path_policy.allowed(row["path"]):
+            return Path(row["path"])
+        return None
+
+    def spawn(self, coro: Any, name: str = "") -> asyncio.Task:
+        """Background task that is kept alive, logged on failure and cancelled on shutdown."""
+        task = asyncio.get_running_loop().create_task(coro, name=name or None)
+        self._tasks.add(task)
+
+        def done(t: asyncio.Task) -> None:
+            self._tasks.discard(t)
+            if not t.cancelled() and (exc := t.exception()):
+                log.error("background task %s failed", t.get_name(), exc_info=exc)
+                self.audit.log("error", f"background task {t.get_name()} failed", status="failed", error=f"{type(exc).__name__}: {exc}")
+
+        task.add_done_callback(done)
+        return task
+
+    async def start(self) -> None:
+        self.loop = asyncio.get_running_loop()
+        self.bus.bind(self.loop)
+        self.spawn(self.monitor.run(), "system monitor")
+        self.audit.log("system", "JARVIS started")
+
+    async def stop(self) -> None:
+        self.executor.cancel_all()
+        self.permissions.cancel_pending()
+        for task in tuple(self._tasks):
+            task.cancel()
+        await asyncio.gather(*self._tasks, return_exceptions=True)
+        self.processes.kill_all()
+        self.audit.log("system", "JARVIS stopped")
+        self.db.close()
