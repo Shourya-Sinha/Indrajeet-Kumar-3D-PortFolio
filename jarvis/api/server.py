@@ -205,7 +205,7 @@ class Live:
     async def _close(self, code: int) -> None:
         try:
             await self._ws.close(code)
-        except RuntimeError:
+        except (RuntimeError, WebSocketDisconnect):
             return  # already closed
 
     def _put(self, message: dict[str, Any], data: bytes | None = None) -> None:

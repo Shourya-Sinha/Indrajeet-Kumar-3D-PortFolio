@@ -117,7 +117,7 @@ class PermissionEngine:
             Level.CRITICAL: policy.critical,
         }
         action: str = by_level[a.level]
-        reason = f"{LEVEL_NAMES[a.level]} actions are set to '{action}'"
+        reason = f"your rule for {LEVEL_NAMES[a.level].lower()} actions is '{action}'"
         override = policy.overrides.get(tool)
         if override and not (override == "allow" and a.level is Level.CRITICAL):
             action, reason = override, f"your setting for this tool is '{override}'"

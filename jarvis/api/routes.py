@@ -174,7 +174,7 @@ def build(app: Jarvis, sessions: Sessions, shutdown: asyncio.Event) -> APIRouter
         return {
             "version": __version__, "seq": app.bus.last_seq, "platform": sys.platform, "settings": s.model_dump(mode="json", exclude=MANAGED), "hardware": app.hardware, "estop": app.estop.state(), "approvals": app.permissions.pending(), "grants": app.permissions.grants(),
             "voice": app.voice.status(), "conversation": app.orchestrator.current, "runs": [{"id": x.id, "conversation_id": x.conversation_id, "text": x.text, "agent": x.agent, "status": x.status, "source": x.source, "created_at": x.created_at} for x in app.orchestrator.runs.values()],
-            "agents": [{"id": a.id, "name": a.name, "description": a.description, "role": a.role, "tools": list(a.tools)} for a in AGENTS.values()], "projects": app.projects.list(), "models_ready": sum(m["usable"] for m in app.router.overview()), "models": len(s.models),
+            "agents": [{"id": a.id, "name": a.name, "description": a.description, "role": a.role, "tools": list(a.tools)} for a in AGENTS.values()], "projects": app.projects.list(), "actions": db.query("SELECT id, run_id, tool, actor, level, status, summary, target, started_at, duration_ms FROM tool_calls ORDER BY started_at DESC LIMIT 12"), "models_ready": sum(m["usable"] for m in app.router.overview()), "models": len(s.models),
             "recovered": app.settings.recovered_from or "", "store": app.secrets.backend_name,
         }  # fmt: skip
 

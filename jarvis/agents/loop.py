@@ -105,7 +105,8 @@ async def run_agent(app: Jarvis, agent: Agent, messages: list[Message], run: Run
 
 
 def note_model(app: Jarvis, run: RunState, event: Using, agent: str) -> None:
-    used = {"provider": event.provider, "model": event.model, "id": event.model_id, "label": event.label, "locality": event.locality}
+    provider = app.settings.current.provider(event.provider)
+    used = {"provider": event.provider, "provider_name": provider.name if provider else event.provider, "model": event.model, "id": event.model_id, "label": event.label, "locality": event.locality}
     if used in run.models:
         run.models.remove(used)
     run.models.append(used)  # the last entry is the one that answered last
