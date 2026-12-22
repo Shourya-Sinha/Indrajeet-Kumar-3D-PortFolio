@@ -27,6 +27,16 @@ def is_public_ip(ip: str) -> bool:
     return (mapped or addr).is_global and not addr.is_multicast
 
 
+def is_local_address(url: str) -> bool:
+    """This computer or the home network, judged from the address alone."""
+    host = (urlsplit(url).hostname or "").lower().rstrip(".")
+    try:
+        ipaddress.ip_address(host.split("%")[0])
+    except ValueError:
+        return host == "localhost" or "." not in host or host.endswith((".local", ".lan", ".home", ".internal", ".localhost", ".home.arpa"))
+    return not is_public_ip(host)
+
+
 class UrlPolicy:
     def __init__(self, own_port: int = 0) -> None:
         self.own_port = own_port

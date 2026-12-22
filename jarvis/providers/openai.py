@@ -193,9 +193,9 @@ class OpenAIAdapter(Adapter):
         return [d["embedding"] for d in sorted(body["data"], key=lambda d: d.get("index", 0))]
 
     async def official_quota(self) -> dict[str, Any] | None:
-        if "openrouter" not in self.config.base_url:  # the only one with a documented quota endpoint
+        if not self.config.quota_path:
             return None
-        data = (await self._json("GET", self.url("/key"))).get("data", {})
+        data = (await self._json("GET", self.url(self.config.quota_path))).get("data", {})
         free = data.get("free_model_daily_requests")
         info: dict[str, Any] = {"source": "official key endpoint", "credit_remaining": data.get("limit_remaining"), "usage": data.get("usage")}
         if isinstance(free, dict):

@@ -52,15 +52,18 @@ def only(app, *ids):
     app.settings.update({"models": models})
 
 
+def add_claude(app, fleet):
+    app.secrets.set("provider:claude", "good-key-123456")
+    s = app.settings.current.model_dump(mode="json")
+    s["providers"].append({"id": "claude", "name": "Claude", "kind": "anthropic", "base_url": f"{fleet.url}/anthropic"})
+    s["models"].append({"id": "claude/c1", "provider": "claude", "model": "c1"})
+    app.settings.update({"providers": s["providers"], "models": s["models"]})
+
+
 class TestAdapters:
     @pytest.mark.parametrize("model", ["gem/g1", "fast/f1", "ollama/qwen-test:4b", "claude/c1"])
     async def test_text_tool_call_and_tool_result_round_trip(self, app, fleet, model):
-        if model == "claude/c1":
-            app.secrets.set("provider:claude", "good-key-123456")
-            s = app.settings.current.model_dump(mode="json")
-            s["providers"].append({"id": "claude", "name": "Claude", "kind": "anthropic", "base_url": f"{fleet.url}/anthropic"})
-            s["models"].append({"id": "claude/c1", "provider": "claude", "model": "c1"})
-            app.settings.update({"providers": s["providers"], "models": s["models"]})
+        add_claude(app, fleet)
         only(app, model)
         name = model.split("/", 1)[1]
         fleet.scripts[name] = [{"text": "Let me look. ", "tool": "file_read", "args": {"path": "a b.txt"}}, {"text": "It says नमस्ते"}]
@@ -80,11 +83,16 @@ class TestAdapters:
         assert "tools" not in fleet.requests[-1]["body"] and "file_read(path: string)" in str(fleet.requests[-1]["body"])
         assert (await ask(app, tools=[TOOL]))["text"] == "plain answer"
 
-    async def test_images_reach_each_protocol(self, app, fleet):
-        image = Message("user", "what is this", images=[Image(b"\x89PNG", "image/png")])
-        result = await ask(app, role="vision", messages=[image])
-        assert result["used"][0].model_id == "gem/g1"
-        assert "inlineData" in str(fleet.requests[-1]["body"])
+    @pytest.mark.parametrize(
+        ("model", "marker"),
+        [("gem/g1", "inlineData"), ("fast/f1", "data:image/png;base64,iVBORw=="), ("ollama/qwen-test:4b", "'images': ['iVBORw==']"), ("claude/c1", "'media_type': 'image/png'")],
+    )
+    async def test_images_reach_each_protocol(self, app, fleet, model, marker):
+        add_claude(app, fleet)
+        only(app, model)
+        app.models.update_model(model, {"vision": True, "roles": ["chat", "vision"]})
+        result = await ask(app, role="vision", messages=[Message("user", "what is this", images=[Image(b"\x89PNG"[:4] + b"", "image/png")])])
+        assert result["used"][0].model_id == model and marker in str(fleet.requests[-1]["body"])
 
     async def test_server_that_rejects_an_optional_field(self, app, fleet):
         only(app, "fast/f1")
@@ -286,6 +294,34 @@ class TestPrivacy:
         assert (await ask(app))["used"][-1].locality == "local"
         assert fleet.count("g1") + fleet.count("f1") == 0
 
+    @pytest.mark.parametrize("disguised", [False, True])
+    async def test_ollama_cloud_models_never_count_as_local(self, app, fleet, disguised):
+        """Ollama relays some models to its own servers through the same local address."""
+        name = "my-helper" if disguised else "big:120b-cloud"
+        fleet.installed.append(name)
+        fleet.remote[name] = "https://ollama.com:443"
+        app.models.add_model("ollama", name, roles=["chat"], priority=1)
+        # Private data: the owner is asked, or with "deny" the truly local model answers.
+        app.settings.update({"routing": {"private_data_to_cloud": "deny"}})
+        assert (await ask(app, messages=self.private()))["used"][-1].model_id == "ollama/qwen-test:4b"
+        # Local-only mode, even for text that is not private.
+        app.settings.update({"routing": {"local_only": True}})
+        assert (await ask(app))["used"][-1].model_id == "ollama/qwen-test:4b"
+        assert fleet.count(name) == 0
+        shown = next(m for m in app.router.overview() if m["model"] == name)
+        assert shown["locality"] == "cloud"
+
+    def test_a_public_address_is_never_local(self, app, fleet):
+        from jarvis.config.settings import ModelConfig, ProviderConfig
+
+        model = ModelConfig(id="x/m", provider="x", model="m")
+        for url, expected in (("https://api.example.com/v1", "cloud"), ("http://8.8.8.8:1234", "cloud"), ("http://192.168.1.20:11434", "local"), ("http://localhost:1234/v1", "local"), ("http://[::1]:1", "local"), ("http://gaming-pc:11434", "local")):
+            assert app.router.locality(ProviderConfig(id="x", name="X", kind="openai", base_url=url, locality="local"), model) == expected, url
+
+    async def test_background_work_never_asks_and_never_leaves_the_computer(self, app, fleet):
+        assert (await ask(app, messages=self.private(), memory={"local_only": True}))["used"][-1].locality == "local"
+        assert app.db.scalar("SELECT COUNT(*) FROM approvals") == 0
+
     async def test_manual_mode_uses_only_the_chosen_model(self, app, fleet):
         app.settings.update({"routing": {"mode": "manual", "manual_model": "fast/f1", "max_retries": 0}})
         assert (await ask(app))["used"][-1].model_id == "fast/f1"
@@ -367,3 +403,52 @@ class TestManager:
         fleet.installed.append("qwen-test:4b-e")
         vectors, used = await app.router.embed(["tea", "java"])
         assert used == "ollama/qwen-test:4b-e" and len(vectors) == 2
+
+    async def test_stopping_a_download(self, app, fleet):
+        job = app.models.pull("huge:70b")
+        while not app.models.jobs[job]["total"]:
+            await asyncio.sleep(0.01)
+        app.models.cancel_pull(job)
+        while app.models.jobs[job]["status"] == "running":
+            await asyncio.sleep(0.01)
+        assert app.models.jobs[job]["status"] == "cancelled" and app.settings.current.model("ollama/huge:70b") is None
+
+    async def test_load_unload_and_delete_a_local_model(self, app, fleet):
+        await app.models.load_local("ollama/qwen-test:4b")
+        assert fleet.loaded == ["qwen-test:4b"]
+        status = await app.models.local_status()
+        assert status["running"] and status["loaded"][0]["name"] == "qwen-test:4b" and status["models"][0]["cloud"] is False
+        await app.models.unload_local("qwen-test:4b")
+        assert fleet.loaded == []
+        await app.models.delete_local("qwen-test:4b")
+        assert fleet.installed == [] and app.settings.current.model("ollama/qwen-test:4b") is None
+
+    async def test_a_model_that_does_not_fit_in_memory_is_refused(self, app, fleet):
+        only(app, "ollama/qwen-test:4b")
+        fleet.sizes["qwen-test:4b"] = 10**15  # a petabyte
+        with pytest.raises(AllModelsFailed, match="free memory"):
+            await ask(app)
+        assert fleet.count("qwen-test:4b") == 0
+        fleet.sizes["qwen-test:4b"] = 1000
+        app.router._sizes.clear()
+        assert (await ask(app))["text"]  # and it is not blocked afterwards
+
+    async def test_another_loaded_model_is_unloaded_first_when_memory_is_short(self, app, fleet):
+        only(app, "ollama/qwen-test:4b")
+        fleet.sizes["qwen-test:4b"] = 10**15
+        fleet.loaded = ["other:7b"]
+        fleet.installed.append("other:7b")
+        with pytest.raises(AllModelsFailed):
+            await ask(app)
+        assert ("generate", "other:7b") in fleet.calls and fleet.loaded == []
+
+    async def test_cloud_transcription(self, app, fleet):
+        provider = app.settings.current.provider("fast")
+        result = await app.router.adapter(provider).transcribe("whisper-x", b"RIFF" + b"0" * 40, "hi")
+        assert result["text"] == "open vs code" and fleet.requests[-1]["body"]["bytes"] == 44
+
+    async def test_openrouter_reports_its_own_free_quota(self, app, fleet):
+        pid = app.models.add_provider("openrouter", key="good-key-123456", with_suggested=False)
+        app.models.update_provider(pid, {"base_url": f"{fleet.url}/router/v1"})
+        checked = await app.models.check_provider(pid)
+        assert checked["ok"] and checked["quota"]["remaining"] == 38 and checked["quota"]["limit"] == 50

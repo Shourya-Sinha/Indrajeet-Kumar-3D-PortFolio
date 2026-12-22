@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from .agents.orchestrator import Orchestrator
 from .config.paths import Paths
 from .config.secrets import SecretStore
 from .config.settings import SettingsStore
@@ -25,7 +26,7 @@ from .providers.router import ModelRouter
 from .security.paths import PathPolicy
 from .security.permissions import PermissionEngine, Requester
 from .security.urls import UrlPolicy
-from .tools import files, memory, system, terminal
+from .tools import control, files, memory, system, terminal
 from .tools.base import ToolRegistry
 from .tools.executor import ToolExecutor
 
@@ -58,8 +59,9 @@ class Jarvis:
         self.documents = DocumentIndex(self)
         self.tools = ToolRegistry()
         self.executor = ToolExecutor(self)
-        for module in (files, terminal, system, memory):
+        for module in (files, terminal, system, memory, control):
             self.tools.add(*module.tools())
+        self.orchestrator = Orchestrator(self)
 
     @staticmethod
     def owner() -> Requester:
@@ -105,6 +107,7 @@ class Jarvis:
         self.audit.log("system", "JARVIS started")
 
     async def stop(self) -> None:
+        self.orchestrator.cancel_all()
         self.executor.cancel_all()
         self.permissions.cancel_pending()
         for task in tuple(self._tasks):

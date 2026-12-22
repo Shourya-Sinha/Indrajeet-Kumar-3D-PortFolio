@@ -74,6 +74,7 @@ class ProviderConfig(Section):
     needs_key: bool = True
     preset: str | None = None
     quota_reset: Literal["utc", "pacific", "local"] = "utc"
+    quota_path: str = ""  # endpoint where the provider itself reports what is left, if it has one
     daily_request_limit: int | None = Field(None, ge=1)
     daily_token_limit: int | None = Field(None, ge=1)
     headers: dict[str, str] = Field(default_factory=dict)
@@ -234,8 +235,8 @@ class Retention(Section):
 class Performance(Section):
     max_concurrent_runs: int = Field(3, ge=1, le=10)
     run_deadline_s: float = Field(900.0, ge=30, le=7200)
-    max_steps: int = Field(12, ge=1, le=60)
-    max_tool_calls: int = Field(40, ge=1, le=300)
+    max_steps: int = Field(40, ge=1, le=200)  # model calls per request, delegated agents included
+    max_tool_calls: int = Field(60, ge=1, le=400)
     max_delegation_depth: int = Field(2, ge=0, le=4)
     ollama_keep_alive: str = "10m"
     warm_up_local: bool = False

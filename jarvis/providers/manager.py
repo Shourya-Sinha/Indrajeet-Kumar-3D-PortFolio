@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 from ..config.paths import data_file
 from ..config.settings import ModelConfig, ProviderConfig
 from ..core.db import new_id
-from .ollama import OllamaAdapter
+from .ollama import OllamaAdapter, has_cloud_tag
 from .types import ChatRequest, Delta, Done, Message, ProviderError, Reset, ToolSpec
 
 if TYPE_CHECKING:
@@ -61,6 +61,7 @@ class ModelManager:
         config = ProviderConfig(
             id=pid, name=name or preset["name"], kind=preset["kind"], base_url=base_url or preset["base_url"], locality=preset.get("locality", "cloud"),
             tier=preset["tier"], priority=preset["priority"], needs_key=preset.get("needs_key", True), preset=preset_name, quota_reset=preset.get("quota_reset", "utc"),
+            quota_path=preset.get("quota_path", ""),
         )  # fmt: skip
         if config.needs_key and not key and not app.secrets.has(f"provider:{pid}"):
             raise ValueError(f"{config.name} needs an API key")
@@ -247,7 +248,7 @@ class ModelManager:
         known = {m.model for m in self._app.settings.current.models if m.provider == provider.id}
         return {
             "configured": True, "running": True, "version": version, "provider": provider.id, "loaded": loaded,
-            "models": [{"name": m.id, "size": m.size_bytes, "added": m.id in known or m.id.removesuffix(":latest") in known, **m.detail} for m in models],
+            "models": [{"name": m.id, "size": m.size_bytes, "added": m.id in known or m.id.removesuffix(":latest") in known, **m.detail, "cloud": bool(m.detail.get("remote_host")) or has_cloud_tag(m.id)} for m in models],
         }  # fmt: skip
 
     def pull(self, name: str) -> str:
@@ -301,7 +302,8 @@ class ModelManager:
             if "vision" in caps:
                 fields["roles"].append("vision")
             fields["context_budget"] = min(8192, info["context"] or 8192)
-        self.add_model(provider.id, name, label=f"{name} (local)", **fields)
+        runs_here = not any(m.detail.get("remote_host") for m in await adapter.list_models() if m.id.removesuffix(":latest") == name.removesuffix(":latest")) and not has_cloud_tag(name)
+        self.add_model(provider.id, name, label=f"{name} ({'local' if runs_here else 'Ollama cloud'})", **fields)
 
     def cancel_pull(self, job_id: str) -> None:
         if task := self._job_tasks.get(job_id):

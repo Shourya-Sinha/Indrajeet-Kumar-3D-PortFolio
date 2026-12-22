@@ -38,6 +38,9 @@ class MockProviders:
         self.requests: list[dict[str, Any]] = []
         self.installed = ["qwen-test:4b"]
         self.loaded: list[str] = []
+        self.calls: list[tuple[str, str]] = []  # Ollama management calls
+        self.sizes: dict[str, int] = {}
+        self.remote: dict[str, str] = {}  # Ollama models that run on another server
         self.capabilities: dict[str, list[str]] = defaultdict(lambda: ["completion", "tools", "thinking"])
         self.good_keys = {"good-key-123456"}
         app = Starlette(
@@ -45,6 +48,7 @@ class MockProviders:
                 Route("/{who}/v1/chat/completions", self.openai, methods=["POST"]),
                 Route("/{who}/v1/models", self.openai_models),
                 Route("/{who}/v1/embeddings", self.openai_embed, methods=["POST"]),
+                Route("/{who}/v1/key", self.openrouter_key),
                 Route("/{who}/v1/audio/transcriptions", self.transcribe, methods=["POST"]),
                 Route("/anthropic/v1/messages", self.anthropic, methods=["POST"]),
                 Route("/gemini/v1beta/models/{call:path}", self.gemini, methods=["POST"]),
@@ -73,7 +77,8 @@ class MockProviders:
         self.scripts.clear()
         self.requests.clear()
         self.brain = None
-        self.installed, self.loaded = ["qwen-test:4b"], []
+        self.installed, self.loaded, self.remote, self.sizes = ["qwen-test:4b"], [], {}, {}
+        self.calls.clear()
 
     def count(self, model: str) -> int:
         return sum(r["model"] == model for r in self.requests)
@@ -134,6 +139,9 @@ class MockProviders:
         if not self._key_ok(request):
             return JSONResponse({"error": {"message": "Incorrect API key"}}, 401)
         return JSONResponse({"data": [{"id": "alpha", "context_length": 9000, "pricing": {"prompt": "0", "completion": "0"}}, {"id": "beta"}]})
+
+    async def openrouter_key(self, request: Request) -> Response:
+        return JSONResponse({"data": {"is_free_tier": True, "free_model_daily_requests": {"used": 12, "limit": 50, "remaining": 38}, "limit_remaining": None}})
 
     async def openai_embed(self, request: Request) -> Response:
         body = await request.json()
@@ -232,9 +240,10 @@ class MockProviders:
         if call == "version":
             return JSONResponse({"version": "0.99.0"})
         if call == "tags":
-            return JSONResponse({"models": [{"name": n, "size": 1_000_000, "digest": "abc", "details": {"family": "test", "parameter_size": "4B"}} for n in self.installed]})
+            return JSONResponse({"models": [{"name": n, "size": self.sizes.get(n, 1_000_000), "digest": "abc", "details": {"family": "test", "parameter_size": "4B"}, **({"remote_host": self.remote[n]} if n in self.remote else {})} for n in self.installed]})
         if call == "ps":
             return JSONResponse({"models": [{"name": n, "size": 1, "size_vram": 0} for n in self.loaded]})
+        self.calls.append((call, name))
         if call == "pull":
             async def progress():
                 if name == "missing":
@@ -242,7 +251,7 @@ class MockProviders:
                     return
                 yield json.dumps({"status": "pulling manifest"}) + "\n"
                 for done in (10, 50, 100):
-                    await asyncio.sleep(0.02)
+                    await asyncio.sleep(0.5 if name.startswith("huge") else 0.02)
                     yield json.dumps({"status": "pulling abc", "digest": "abc", "total": 100, "completed": done}) + "\n"
                 self.installed.append(name)
                 yield json.dumps({"status": "success"}) + "\n"

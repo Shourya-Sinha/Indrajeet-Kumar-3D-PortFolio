@@ -1,0 +1,433 @@
+"""Understands everyday commands without a model.
+
+Rules match whole sentences, never fragments, so questions like "how do I open a file" are left
+to the agents. Works for English, Hindi and Hinglish.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from functools import lru_cache
+from typing import Any, Literal
+from urllib.parse import quote_plus
+
+from ..config.paths import data_file
+
+Language = Literal["en", "hi", "hinglish"]
+
+
+@dataclass(slots=True)
+class Step:
+    tool: str
+    args: dict[str, Any]
+
+
+@dataclass(slots=True)
+class Intent:
+    agent: str
+    steps: list[Step] = field(default_factory=list)
+    control: str = ""  # stop, estop, quiet, resume
+    rule: str = ""
+    language: Language = "en"
+    confident: bool = True
+
+
+_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
+_HINGLISH = set(
+    "kholo kholna khol karo karna kar kardo band chalu chalao chala dikhao dikha batao bata bolo mera meri mere mujhe hai hain kya kaise kaun kitna kitni kitne kab kahan "
+    "nahi nahin mat aur phir abhi zara jara likho likh dabao dhundo dhoondo dhundho aawaz awaaz awaz badhao kam zyada jyada yaad rakhna rakho aaj kal ruko ruk jao "
+    "sab kuch hoga chahiye wala wali apna apni isko usko yeh ye woh padho samjhao sunao hatao banao bhai par pe mein".split()
+)
+_POLITE = re.compile(
+    r"^(?:(?:hey|hi|hello|ok|okay|arre|are|sun|suno|namaste|हे|अरे|सुनो|नमस्ते)\s+)?(?:jarvis|jarvish|जार्विस|जारविस)\b[\s,.!]*|"
+    r"^(?:please|kindly|can you|could you|would you|will you|zara|jara|kripya|कृपया|ज़रा|जरा|i want you to|i need you to|mujhe|go ahead and|just|now|ab|अब)\s+|"
+    r"[\s,]+(?:please|for me|now|right now|jarvis|जार्विस|abhi|अभी|na|bhai|yaar|zara|ok|okay)$"
+)
+
+
+def detect_language(text: str) -> Language:
+    letters = [c for c in text if c.isalpha()]
+    if letters and sum("\u0900" <= c <= "\u097f" for c in letters) / len(letters) > 0.3:
+        return "hi"
+    found = re.findall(r"[a-z]+", text.lower())
+    hits = sum(w in _HINGLISH for w in found)
+    return "hinglish" if hits >= 2 or (hits and len(found) <= 4) else "en"
+
+
+def normalize(text: str) -> str:
+    out = re.sub(r"[?!।.]+\s*$", "", text.strip().translate(_DIGITS).lower())
+    out = re.sub(r"\s+", " ", out.replace("’", "'"))
+    while (shorter := _POLITE.sub("", out).strip(" ,")) != out:
+        out = shorter
+    return out
+
+
+@lru_cache(maxsize=1)
+def _sites() -> dict[str, str]:
+    return json.loads(data_file("sites.json").read_text(encoding="utf-8"))
+
+
+FOLDERS = {
+    "downloads": "Downloads", "download": "Downloads", "documents": "Documents", "document": "Documents", "desktop": "Desktop", "pictures": "Pictures",
+    "photos folder": "Pictures", "music": "Music", "videos": "Videos", "home": "", "डाउनलोड": "Downloads", "डॉक्यूमेंट": "Documents", "डाउनलोड्स": "Downloads",
+}  # fmt: skip
+# Speech recognition writes product names in many ways, and in Hindi script.
+_SPOKEN = {
+    "v s code": "vs code", "vs-code": "vs code", "visual code": "vs code", "वीएस कोड": "vs code", "वी एस कोड": "vs code", "विएस कोड": "vs code", "क्रोम": "chrome",
+    "गूगल क्रोम": "chrome", "नोटपैड": "notepad", "यूट्यूब": "youtube", "यू ट्यूब": "youtube", "जीमेल": "gmail", "गूगल": "google", "कैलकुलेटर": "calculator",
+    "फेसबुक": "facebook", "व्हाट्सएप": "whatsapp", "व्हाट्सऐप": "whatsapp", "सेटिंग्स": "settings", "सेटिंग": "settings", "टर्मिनल": "terminal", "ब्राउज़र": "browser",
+    "एक्सेल": "excel", "वर्ड": "word", "पावरशेल": "powershell", "फ़ाइल एक्सप्लोरर": "file explorer", "पेंट": "paint", "गिटहब": "github", "power shell": "powershell",
+}  # fmt: skip
+
+
+def spoken_name(name: str) -> str:
+    name = re.sub(r"^(?:the|my|mera|meri|a|an)\s+", "", name.strip(" \"'"))
+    name = re.sub(r"\s+(?:app|application|program|software|ऐप|एप)$", "", name)
+    return _SPOKEN.get(name, name)
+
+
+def open_step(name: str) -> Step | None:
+    raw = spoken_name(name)
+    if not raw or len(raw) > 60 or len(raw.split()) > 6 or _SPLIT.search(raw):
+        return None
+    bare = re.sub(r"\s+(?:website|site|web page|वेबसाइट)$", "", raw)
+    if bare in _sites():
+        return Step("web_open", {"url": _sites()[bare]})
+    if re.fullmatch(r"(?:https?://)?[\w-]+(?:\.[\w-]+)*\.(?:com|org|net|in|io|dev|ai|gov|edu|co|app|me|info|tv)(?:/\S*)?", bare):
+        return Step("web_open", {"url": bare if "://" in bare else f"https://{bare}"})
+    folder = re.sub(r"\s+(?:folder|फोल्डर|फ़ोल्डर)$", "", raw)
+    if folder in FOLDERS and (folder != raw or folder in ("downloads", "documents")):
+        return Step("path_open", {"path": f"~/{FOLDERS[folder]}"})
+    if re.search(r"\b(?:project|file|folder|document|tab|issue|pr|pull request|ticket|account|port|connection|door|link|it|this|that|yeh|ye|isko|usko)\b", raw):
+        return None  # needs context, so an agent handles it
+    if raw == "browser":
+        return Step("web_open", {"url": "https://www.google.com"})
+    return Step("app_open", {"name": raw})
+
+
+Builder = Callable[[re.Match[str]], "Intent | Step | None"]
+RULES: list[tuple[str, re.Pattern[str], Builder]] = []
+
+
+def rule(name: str, *patterns: str) -> Callable[[Builder], Builder]:
+    def add(build: Builder) -> Builder:
+        for pattern in patterns:
+            RULES.append((name, re.compile(pattern), build))
+        return build
+
+    return add
+
+
+# -- control --------------------------------------------------------------------------------------
+@rule("emergency stop", r"(?:emergency stop|kill switch|आपातकालीन रोक|इमरजेंसी स्टॉप)")
+def _estop(_m):
+    return Intent("main", control="estop")
+
+
+@rule(
+    "stop",
+    r"(?:stop|cancel|abort|halt|stop (?:it|that|this|everything|all|now)|cancel (?:it|that|this|everything|all)|never ?mind)",
+    r"(?:ruko|ruk ja|ruk jao|bas|bas karo|sab (?:kuch )?(?:band|rok) (?:karo|do|kar do)|rok do|cancel karo|रुको|रुक जाओ|रुक जा|बस|बस करो|सब (?:कुछ )?(?:बंद|रोक) (?:करो|दो|कर दो)|रोक दो)",
+)
+def _stop(_m):
+    return Intent("main", control="stop")
+
+
+@rule("quiet", r"(?:be quiet|shut up|stop (?:talking|speaking)|quiet|silence|chup|chup ho jao|chup raho|चुप|चुप हो जाओ|चुप रहो)")
+def _quiet(_m):
+    return Intent("main", control="quiet")
+
+
+# -- volume, brightness, power ------------------------------------------------------------------------
+_VOL = r"(?:volume|sound|awaaz|awaz|aawaz|आवाज़|आवाज|वॉल्यूम)"
+
+
+@rule("volume set", rf"(?:set |turn |change |put )?(?:the )?(?:system )?{_VOL} (?:to |at |ko )?(\d{{1,3}}) ?(?:%|percent|प्रतिशत)?(?: (?:par|pe|पर))?(?: (?:karo|kar do|rakho|set karo|करो|कर दो))?")
+def _vol_set(m):
+    return Step("volume", {"action": "set", "level": min(100, int(m[1]))})
+
+
+@rule("volume up", rf"(?:(?:turn|crank) (?:up )?(?:the )?{_VOL}(?: up)?|(?:increase|raise) (?:the )?{_VOL}|{_VOL} (?:up|badhao|badha do|tez karo|zyada karo|बढ़ाओ|बढ़ा दो|तेज़ करो|तेज करो)|louder)")
+def _vol_up(m):
+    return Step("volume", {"action": "down" if "down" in m[0] else "up"})
+
+
+@rule("volume down", rf"(?:turn (?:down (?:the )?{_VOL}|(?:the )?{_VOL} down)|(?:decrease|lower|reduce) (?:the )?{_VOL}|{_VOL} (?:down|kam karo|kam kar do|dheere karo|कम करो|कम कर दो|धीमी करो)|quieter)")
+def _vol_down(_m):
+    return Step("volume", {"action": "down"})
+
+
+@rule("mute", rf"(?:mute(?: (?:the )?(?:{_VOL}|computer|pc|audio))?|{_VOL} (?:mute|band) (?:karo|kar do)|mute karo|म्यूट करो|आवाज़ बंद करो)")
+def _mute(_m):
+    return Step("volume", {"action": "mute"})
+
+
+@rule("unmute", rf"(?:unmute(?: (?:the )?(?:{_VOL}|computer|pc|audio))?|unmute karo|{_VOL} chalu karo|अनम्यूट करो)")
+def _unmute(_m):
+    return Step("volume", {"action": "unmute"})
+
+
+@rule("brightness", r"(?:set |turn |change )?(?:the )?(?:screen )?(?:brightness|ब्राइटनेस) (?:to |ko )?(\d{1,3}) ?(?:%|percent|प्रतिशत)?(?: (?:par|pe|पर))?(?: (?:karo|kar do|करो|कर दो))?")
+def _bright(m):
+    return Step("brightness", {"level": min(100, int(m[1]))})
+
+
+_PC = r"(?:the |my |this )?(?:computer|pc|laptop|system|machine|कंप्यूटर|लैपटॉप|पीसी|सिस्टम)"
+
+
+@rule("lock", r"(?:lock (?:the |my )?(?:screen|computer|pc|laptop)|(?:screen|computer|laptop|pc|स्क्रीन|कंप्यूटर) (?:lock|लॉक) (?:karo|kar do|करो|कर दो))")
+def _lock(_m):
+    return Step("screen_lock", {})
+
+
+@rule("shutdown", rf"(?:(?:shut ?down|power off|turn off|switch off) {_PC}|shut ?down|{_PC} (?:shutdown|shut down|band|बंद|शटडाउन) (?:karo|kar do|करो|कर दो))")
+def _shutdown(_m):
+    return Step("power", {"action": "shutdown"})
+
+
+@rule("cancel shutdown", r"(?:cancel|abort|stop) (?:the )?(?:shut ?down|restart|reboot)|(?:shut ?down|restart) (?:cancel|rok) (?:karo|do|kar do)|शटडाउन (?:रोको|कैंसल करो)")
+def _no_shutdown(_m):
+    return Step("power", {"action": "cancel"})
+
+
+@rule("restart", rf"(?:(?:restart|reboot) {_PC}|{_PC} (?:restart|reboot|रीस्टार्ट) (?:karo|kar do|करो|कर दो))")
+def _restart(_m):
+    return Step("power", {"action": "restart"})
+
+
+@rule("sleep", rf"(?:put {_PC} to sleep|{_PC} (?:ko )?(?:sleep|sula) (?:karo|kar do|do|mode mein dalo))")
+def _sleep(_m):
+    return Step("power", {"action": "sleep"})
+
+
+# -- status ------------------------------------------------------------------------------------------
+@rule(
+    "system status",
+    r"(?:(?:what(?:'s| is)|show|check|tell me|get|how is|how's) )?(?:me )?(?:the |my )?(?:system|computer|pc|laptop) (?:status|health|performance|stats|doing)",
+    r"(?:(?:what(?:'s| is)|show|check|how (?:much|is)) )?(?:me )?(?:the |my )?(?:current )?(?:cpu|ram|memory|disk|gpu|battery|network)(?: (?:usage|status|level|load|space|percentage|percent))?(?: (?:is )?(?:free|left|used|available))?",
+    r"(?:cpu|ram|memory|disk|battery|gpu|बैटरी|रैम|सीपीयू|डिस्क) (?:kitni|kitna|usage|status|कितनी|कितना)(?: (?:hai|bachi hai|free hai|use ho raha hai|batao|dikhao|है|बची है|खाली है))?",
+    r"(?:system|computer|सिस्टम|कंप्यूटर) (?:ka |का )?(?:status|haal|हाल|स्टेटस) (?:batao|dikhao|kya hai|बताओ|दिखाओ|क्या है)",
+)
+def _status(_m):
+    return Step("system_status", {})
+
+
+@rule("time", r"(?:what(?:'s| is) the time|what time is it|time (?:kya|batao)(?: (?:hua|hai))?|kitne baje hain?|samay kya hai|(?:समय|टाइम) (?:क्या|बताओ)(?: (?:हुआ|है))?(?: है)?|कितने बजे हैं)", r"(?:what(?:'s| is) (?:the |today's )?date(?: today)?|what day is (?:it|today)|aaj (?:kya|kaun si|kaunsi) (?:date|tarikh|tareekh|din) hai|aaj ki (?:date|tarikh) kya hai|आज (?:क्या|कौन सी|कौन सा) (?:तारीख|दिन) है|आज की तारीख क्या है)")
+def _time(_m):
+    return Step("clock", {})
+
+
+# -- windows and apps -----------------------------------------------------------------------------------
+@rule("minimize", r"(?:minimi[sz]e|hide) (?:the |this )?(?:current |active )?window|window (?:ko )?minimi[sz]e (?:karo|kar do)|विंडो (?:को )?मिनिमाइज़? (?:करो|कर दो)")
+def _min(_m):
+    return Step("window_control", {"action": "minimize"})
+
+
+@rule("maximize", r"maximi[sz]e (?:the |this )?(?:current |active )?window|window (?:ko )?maximi[sz]e (?:karo|kar do)|(?:make it |go )?full ?screen (?:window|karo)")
+def _max(_m):
+    return Step("window_control", {"action": "maximize"})
+
+
+@rule("window named", r"(minimi[sz]e|maximi[sz]e|restore) ([\w .+#-]{2,40})", r"([\w .+#-]{2,40}?) (?:ko )?(minimi[sz]e|maximi[sz]e) (?:karo|kar do)")
+def _win(m):
+    first, second = m[1], m[2]
+    action, name = (first, second) if first[:4] in ("mini", "maxi", "rest") else (second, first)
+    return Step("window_control", {"action": action.replace("sz", "z").replace("ise", "ize"), "window": spoken_name(name)})
+
+
+@rule("switch", r"(?:switch|go|jump|change) (?:back )?to (?:the )?([\w .+#-]{2,40}?)(?: window| app)?", r"(?:focus|bring up)(?: on)? (?:the )?([\w .+#-]{2,40}?)(?: window)?", r"([\w .+#-]{2,40}?) (?:par|pe) (?:jao|switch karo|le chalo)")
+def _switch(m):
+    name = spoken_name(m[1])
+    if re.search(r"\b(?:model|provider|mode|language|branch|tab|local|cloud|gemini|ollama|line|sleep)\b", name):
+        return None
+    return Step("window_control", {"action": "focus", "window": name})
+
+
+@rule("close window", r"close (?:the |this )?(?:current |active )?window|(?:yeh |ye |is )?window (?:ko )?band (?:karo|kar do)|(?:यह |ये )?विंडो बंद (?:करो|कर दो)")
+def _close_this(_m):
+    return Step("window_control", {"action": "close"})
+
+
+@rule("close", r"(?:close|quit|exit) (?:the )?([\w .+#-]{2,40}?)(?: app| window)?", r"([\w .+#\u0900-\u097f-]{2,40}?) (?:ko |को )?(?:band|close|बंद|बन्द|क्लोज़) (?:karo|kar do|kardo|करो|कर दो|करदो)")
+def _close(m):
+    name = spoken_name(m[1])
+    if re.search(r"\b(?:tab|file|project|issue|pr|everything|all|sab|it|this|yeh|ye|connection|port|wifi|bluetooth|light|lights)\b", name):
+        return None
+    return Step("window_control", {"action": "close", "window": name})
+
+
+# -- mouse, keyboard, screen -------------------------------------------------------------------------------
+@rule(
+    "click",
+    r"(?:(double|right)[ -]?)?click (?:on )?(?:the )?[\"']?([\w &.+-]{1,40}?)[\"']?(?: (?:button|link|menu|icon|tab|checkbox|option|field|item))?",
+    r"(?:press|hit|push) (?:the )?()[\"']?([\w &.+-]{1,40}?)[\"']? button",
+    r"()([\w &.+\u0900-\u097f-]{1,40}?) (?:button |बटन )?(?:par |pe |पर )?(?:click|क्लिक) (?:karo|kar do|करो|कर दो)",
+    r"()([\w &.+\u0900-\u097f-]{1,40}?) (?:button|बटन) (?:dabao|daba do|दबाओ|दबा दो)",
+)
+def _click(m):
+    if m[2] in ("here", "there", "it", "this", "that", "mouse", "yahan", "wahan"):
+        return None
+    return Step("ui_click", {"name": m[2], **({"kind": m[1]} if m[1] else {})})
+
+
+@rule("scroll", r"scroll (up|down)(?: (?:a bit|a little|more|the page))?|(?:page )?(neeche|niche|upar|oopar|नीचे|ऊपर) (?:scroll )?(?:karo|scroll|स्क्रॉल करो|करो)")
+def _scroll(m):
+    word = m[1] or m[2]
+    return Step("scroll", {"direction": "up" if word in ("up", "upar", "oopar", "ऊपर") else "down"})
+
+
+@rule("type", r"(?:type|write down|likho|टाइप करो|लिखो)(?: this)?[: ]+[\"']?(.{1,500}?)[\"']?", r"[\"']?(.{1,300}?)[\"']? (?:type karo|likho|likh do|टाइप करो|लिखो|लिख दो)")
+def _type(m):
+    text = m[1].strip()
+    if re.match(r"(?:a|an|the|some|me|code|function|program|script|email|letter|test|tests|ek|कोड|एक)\b", text):
+        return None  # "write a function" is a request, not dictation
+    return Step("type_text", {"text": text})
+
+
+_KEY = r"(?:ctrl|control|alt|shift|win|windows|enter|return|escape|esc|tab|space|spacebar|backspace|delete|home|end|page up|page down|up|down|left|right|f\d{1,2}|[a-z0-9])"
+
+
+@rule("keys", rf"(?:press|hit) (?:the )?({_KEY}(?:(?: ?\+ ?| plus | and | ){_KEY}){{0,3}})(?: key)?", rf"({_KEY}(?:(?: ?\+ ?| plus ){_KEY}){{0,3}}) (?:key )?(?:dabao|press karo|दबाओ)")
+def _keys(m):
+    keys = re.sub(r"page (up|down)", r"page\1", m[1])
+    parts = [p for p in re.split(r" ?\+ ?| plus | and | ", keys) if p]
+    return Step("press_keys", {"keys": "+".join(parts)})
+
+
+_CLIP = r"(?:copy|cut|paste|undo|redo|save|select all)"
+
+
+@rule("edit keys", rf"({_CLIP})(?: (?:it|this|that|here|the file|the page))?", rf"({_CLIP}) (?:karo|kar do)")
+def _edit(m):
+    keys = {"copy": "ctrl+c", "cut": "ctrl+x", "paste": "ctrl+v", "undo": "ctrl+z", "redo": "ctrl+y", "save": "ctrl+s", "select all": "ctrl+a"}
+    return Step("press_keys", {"keys": keys[m[1]]})
+
+
+@rule("screenshot", r"(?:take|capture|grab) (?:a |the )?screen ?shot|screen ?shot (?:lo|le lo|लो|ले लो)|स्क्रीनशॉट (?:लो|ले लो)")
+def _shot(_m):
+    return Step("screen_capture", {})
+
+
+@rule(
+    "describe screen",
+    r"(?:what(?:'s| is)|what do you see|describe|summari[sz]e|explain|read)(?: is)?(?: on)? (?:the |my |this |current )*screen",
+    r"(?:meri |mere )?screen (?:par|pe|ko|mein)? ?(?:kya hai|summari[sz]e karo|samjhao|padho|dekho)(?: batao)?|(?:मेरी )?स्क्रीन (?:पर|को)? ?(?:क्या है|समझाओ|पढ़ो|देखो)",
+)
+def _screen(_m):
+    return Step("screen_look", {"question": "Summarize what is on the screen."})
+
+
+# -- files, web, memory, developer ----------------------------------------------------------------------------
+@rule("find file", r"(?:find|locate|search(?: for)?|look for) (?:my |the |a )?(?:file|files|document|documents|folder)(?: (?:named|called|for))? [\"']?(.{2,80}?)[\"']?", r"(?:find|locate) my ([\w -]{2,40}?)(?: file| document)?", r"([\w .-]{2,60}?) (?:file |naam ki file )(?:dhundo|dhoondo|khojo|find karo)")
+def _find(m):
+    return Step("file_search", {"query": m[1]})
+
+
+@rule("web search", r"(?:google|search (?:google|the web|online|the internet|web) for|search on google for) (.{2,150})", r"google (?:par|pe) (.{2,120}?) (?:search karo|dhundo|khojo)", r"(.{2,120}?) (?:google|ko google) (?:par |pe )?(?:search )?karo")
+def _google(m):
+    return Step("web_open", {"url": f"https://www.google.com/search?q={quote_plus(m[1])}"})
+
+
+@rule("youtube", r"(?:search|play|find) (.{2,120}?) on youtube|(?:search youtube for) (.{2,120})", r"youtube (?:par|pe) (.{2,120}?) (?:search karo|chalao|dhundo|lagao|play karo)", r"यूट्यूब पर (.{2,120}?) (?:सर्च करो|चलाओ|खोजो)")
+def _youtube(m):
+    return Step("web_open", {"url": f"https://www.youtube.com/results?search_query={quote_plus(next(g for g in m.groups() if g))}"})
+
+
+@rule("remember", r"(?:remember|note|keep in mind)(?: that)?[:,]? (.{3,1000})", r"(?:yaad (?:rakhna|rakho|rakh lo)|याद (?:रखना|रखो|रख लो))(?: ki| कि)?[:,]? (.{3,1000})", r"(.{3,1000}?) (?:yaad (?:rakhna|rakho|rakh lo)|याद (?:रखना|रखो|रख लो))")
+def _remember(m):
+    text = m[1].strip()
+    if re.match(r"(?:when|what|how|who|where|to|the time)\b", text):
+        return None
+    kind = "instruction" if re.match(r"(?:always|never|hamesha|kabhi|हमेशा|कभी)\b", text) else "preference" if re.search(r"\b(?:prefer|like|love|hate|favou?rite|pasand|पसंद)", text) else "fact"
+    return Step("memory_save", {"text": text, "kind": kind})
+
+
+@rule("git status", r"(?:check|show|run|what(?:'s| is))? ?(?:me )?(?:the |my )?git status(?: (?:in|on|using|from) (?:the )?(?:powershell|terminal|cmd|command prompt))?|git (?:ka )?status (?:dikhao|batao|check karo|दिखाओ|बताओ)|गिट स्टेटस (?:दिखाओ|बताओ|चेक करो)")
+def _git(_m):
+    return Step("terminal_run", {"command": "git status"})
+
+
+@rule("run tests", r"(?:run|execute|start) (?:all |the |my )*(?:unit )?tests?(?: suite)?(?: (?:again|for (?:this|the|my) project|in this project))?|(?:saare |sab )?tests? (?:chalao|run karo|चलाओ)|टेस्ट (?:चलाओ|रन करो)")
+def _tests(_m):
+    return Step("project_test", {})
+
+
+@rule("open", r"(?:open|launch|start|run|fire up)(?: up)? (.{2,80})", r"([\w .+#\u0900-\u097f:/-]{2,60}?) (?:ko |को )?(?:kholo|khol do|kholna|khol|open karo|open kar do|open kardo|chalu karo|start karo|launch karo|खोलो|खोल दो|खोलना|ओपन करो|चालू करो|शुरू करो)", r"(?:kholo|खोलो) (.{2,60})")
+def _open(m):
+    if re.match(r"(?:run|start)", m[0]) and re.search(r"\b(?:scan|test|server|build|analysis|script|command|workflow|timer|listening|task|review|conversation|over|again)\b", m[1]):
+        return None
+    return open_step(m[1])
+
+
+_NEGATED = re.compile(r"\b(?:don't|do not|dont|never|mat|nahi|nahin|mत)\b|(?:^|\s)(?:मत|नहीं)(?:\s|$)")
+_SPLIT = re.compile(r"\s*(?:,\s*)?(?:\band then\b|\bthen\b|\band\b|\baur phir\b|\baur\b|\bphir\b|और फिर|\sऔर\s|\sफिर\s)\s*")
+
+
+def _match(text: str) -> tuple[str, Intent | Step] | None:
+    for name, pattern, build in RULES:
+        found = pattern.fullmatch(text)
+        if found and (result := build(found)) is not None:
+            return name, result
+    return None
+
+
+# -- choosing an agent for everything else --------------------------------------------------------------------
+_TOPICS: dict[str, re.Pattern[str]] = {
+    "security": re.compile(r"vulnerab|exploit|\bsecur|pentest|penetration|\bcve\b|\bxss\b|sql ?injection|\bcsrf\b|\bssrf\b|\bidor\b|secrets?\b|nmap|nuclei|burp|malware|phishing|owasp|\bauth(?:entication|orization)? (?:bug|flaw|issue|problem|hole)|threat|\bhack|yara|harden|सुरक्षा|हैक"),
+    "coding": re.compile(r"\bcode\b|\bbug\b|\bfunction|\brefactor|\bcompil|stack ?trace|\bexception\b|\berror\b|\bclass\b|\bapi\b|\bendpoint|\bcommit\b|pull request|\bdiff\b|\bgit\b|\bbranch\b|unit test|\btests?\b|\bdebug|\bbuild\b|spring|django|flask|fastapi|react|angular|\bvue\b|next\.?js|nestjs|express|flutter|docker|kubernetes|\bsql\b|\bquery\b|java\b|python|typescript|javascript|repo(?:sitory)?\b|project|कोड|प्रोजेक्ट"),
+    "vision": re.compile(r"\bscreen\b|screenshot|\bimage\b|\bpicture\b|\blook at\b|what do you see|स्क्रीन|तस्वीर"),
+    "desktop": re.compile(r"\bclick|\bbutton\b|\bwindow\b|\bmouse\b|\bdrag\b|\bselect\b|\bmenu\b|\bfill (?:in|out)|\bopen\b|\bclose\b|clipboard|\btype\b|\bapp\b|kholo|band karo|खोलो|बंद"),
+    "file": re.compile(r"\bfiles?\b|\bfolders?\b|\bdocument|\bpdf\b|\brename\b|\borgani[sz]e\b|\bdownloads\b|\bresume\b|spreadsheet|\.docx?\b|\.xlsx?\b|\.txt\b|फ़?ाइल|फोल्डर"),
+    "research": re.compile(r"\blatest\b|\bnews\b|\bresearch\b|\bcompare\b|\bfind out\b|\blook up\b|\bwho (?:is|was)\b|\bwhen (?:is|was|did)\b|\bprice of\b|\bwikipedia\b|\bsources?\b|\bonline\b|\bwebsite\b|https?://|खबर|समाचार"),
+    "memory": re.compile(r"\bremember\b|\bforget\b|what do you know about me|\bmy (?:preference|notes?)|\bnotes?\b|yaad|याद|bhool"),
+    "automation": re.compile(r"\bevery (?:day|morning|evening|night|hour|week|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|\bschedule|\bremind|\bworkflow|\bautomat|roz |har din|हर दिन|रोज़"),
+    "models": re.compile(r"\bmodels?\b|\bollama\b|\bprovider\b|\bapi key\b|\bquota\b|\bgemini\b|\blocal only\b|\bswitch to (?:local|cloud)"),
+}  # fmt: skip
+
+
+def choose_agent(text: str) -> tuple[str, bool]:
+    """(agent, confident). Not confident means a small model may be asked instead."""
+    low = text.lower()
+    scores = {name: len(pattern.findall(low)) for name, pattern in _TOPICS.items()}
+    if scores["security"]:
+        scores["security"] += 2  # security questions about a project mention code words too
+    ranked = sorted(scores.items(), key=lambda kv: -kv[1])
+    if ranked[0][1] == 0:
+        return "main", len(low.split()) < 14
+    if ranked[0][1] == ranked[1][1]:
+        return "main", False
+    return ranked[0][0], ranked[0][1] >= 2 or ranked[1][1] == 0
+
+
+def parse(text: str) -> Intent:
+    language = detect_language(text)
+    clean = normalize(text)
+    if clean and not _NEGATED.search(clean) and len(clean) < 1200:
+        # "open chrome and set volume to 20": only when every part is a command of its own.
+        parts = [p for p in _SPLIT.split(clean) if p]
+        if 1 < len(parts) <= 5:
+            hits = [h for p in parts if (h := _match(p)) and isinstance(h[1], Step)]
+            if len(hits) == len(parts):
+                return Intent("main", [_original_case(h[1], text) for h in hits], rule="+".join(h[0] for h in hits), language=language)
+        if hit := _match(clean):
+            name, result = hit
+            if isinstance(result, Intent):
+                result.rule, result.language = name, language
+                return result
+            return Intent("main", [_original_case(result, text)], rule=name, language=language)
+    agent, sure = choose_agent(clean)
+    return Intent(agent, language=language, confident=sure)
+
+
+def _original_case(step: Step, text: str) -> Step:
+    """Dictated text and memories keep the owner's own capital letters."""
+    for key in ("text",):
+        value = step.args.get(key)
+        if isinstance(value, str):
+            at = text.lower().find(value)
+            if at >= 0:
+                step.args[key] = text[at : at + len(value)]
+    return step

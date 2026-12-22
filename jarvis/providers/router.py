@@ -27,11 +27,12 @@ from ..config.settings import ModelConfig, ProviderConfig
 from ..core.db import dumps
 from ..security.levels import EGRESS, Assessment, Level
 from ..security.permissions import Requester, digest_of
+from ..security.urls import is_local_address
 from . import jsontools
 from .anthropic import AnthropicAdapter
 from .base import Adapter
 from .gemini import GeminiAdapter
-from .ollama import OllamaAdapter
+from .ollama import OllamaAdapter, has_cloud_tag
 from .openai import OpenAIAdapter
 from .types import (
     RETRYABLE,
@@ -110,6 +111,7 @@ class ModelRouter:
         self._local = asyncio.Lock()  # one local model at a time
         self._cloud = asyncio.Semaphore(4)
         self._sizes: dict[str, int] = {}
+        self._remote: dict[str, tuple[float, set[str], set[str]]] = {}  # Ollama provider -> (checked at, installed, run elsewhere)
         for row in app.db.query("SELECT key, data FROM model_state"):
             import json
 
@@ -124,6 +126,7 @@ class ModelRouter:
     def _on_settings(self, _settings: Any, changed: set[str]) -> None:
         if changed & {"providers", "models"}:
             self._adapters.clear()
+            self._remote.clear()
 
     def forget(self, provider_id: str) -> None:
         """After a key or address change, earlier failures no longer count."""
@@ -240,8 +243,36 @@ class ModelRouter:
                 return f"{health.message}{wait}"
         return self._own_limit(provider, model)
 
+    # -- where a model runs -------------------------------------------------------------------
+    def locality(self, provider: ProviderConfig, model: ModelConfig) -> str:
+        """"local" only when the model itself runs here. Reaching it through localhost is not enough:
+        Ollama also relays to its own servers, and a public address is never local."""
+        if provider.locality != "local" or not is_local_address(provider.base_url):
+            return "cloud"
+        if provider.kind == "ollama":
+            elsewhere = self._remote.get(provider.id, (0.0, set(), set()))[2]
+            if has_cloud_tag(model.model) or model.model in elsewhere:
+                return "cloud"
+        return "local"
+
+    async def _confirm_local(self, provider: ProviderConfig, model: ModelConfig) -> bool:
+        """Ask Ollama itself before private data is sent. A renamed cloud model has no telling name."""
+        if self.locality(provider, model) != "local":
+            return False
+        if provider.kind != "ollama":
+            return True
+        checked, installed, _ = self._remote.get(provider.id, (0.0, set(), set()))
+        if time.monotonic() - checked > 60 or not checked or model.model not in installed:
+            models = await self.adapter(provider).list_models()
+            names = {n for m in models for n in (m.id, m.id.removesuffix(":latest"))}
+            elsewhere = {n for m in models if m.detail.get("remote_host") for n in (m.id, m.id.removesuffix(":latest"))}
+            self._remote[provider.id] = (time.monotonic(), names, elsewhere)
+            if model.model not in names:
+                raise ProviderError("model", "This model is not installed in Ollama. Download it on the AI Models page.", status=404)
+        return self.locality(provider, model) == "local"
+
     # -- chain --------------------------------------------------------------------------------
-    def chain(self, role: str, *, vision: bool = False, tools: bool = False) -> list[tuple[ProviderConfig, ModelConfig]]:
+    def chain(self, role: str, *, vision: bool = False, tools: bool = False, local_only: bool = False) -> list[tuple[ProviderConfig, ModelConfig]]:
         s = self._app.settings.current
         if s.routing.mode == "manual" and s.routing.manual_model and role not in ("embedding", "router"):
             chosen = [m for m in s.models if m.id == s.routing.manual_model]
@@ -251,13 +282,13 @@ class ModelRouter:
             if not chosen:
                 chosen = [m for m in s.models if role in m.roles] or ([m for m in s.models if "chat" in m.roles] if role != "embedding" else [])
                 providers = {p.id: p for p in s.providers}
-                chosen.sort(key=lambda m: (p.locality == "local" if (p := providers.get(m.provider)) else True, m.priority, p.priority if p else 0))
+                chosen.sort(key=lambda m: (self.locality(p, m) == "local" if (p := providers.get(m.provider)) else True, m.priority, p.priority if p else 0))
         out = []
         for model in chosen:
             provider = s.provider(model.provider)
             if provider is None or not model.enabled or not provider.enabled:
                 continue
-            if s.routing.local_only and provider.locality != "local":
+            if (s.routing.local_only or local_only) and self.locality(provider, model) != "local":
                 continue
             if (vision and not model.vision) or (tools and model.tools == "none"):
                 continue
@@ -265,9 +296,9 @@ class ModelRouter:
         return out
 
     # -- privacy ------------------------------------------------------------------------------
-    async def _may_share(self, provider: ProviderConfig, req: ChatRequest, who: Requester, memory: dict[str, Any]) -> bool:
+    async def _may_share(self, provider: ProviderConfig, model: ModelConfig, req: ChatRequest, who: Requester, memory: dict[str, Any]) -> bool:
         labels = sorted({m.private for m in req.messages if m.private})
-        if not labels or provider.locality == "local":
+        if not labels or await self._confirm_local(provider, model):
             return True
         policy = self._app.settings.current.routing.private_data_to_cloud
         if policy != "ask":
@@ -284,8 +315,9 @@ class ModelRouter:
             return True
         size = sum(len(m.text) for m in req.messages if m.private)
         what = ", ".join(new[:4]) + (f" and {len(new) - 4} more" if len(new) > 4 else "")
+        name = f"{provider.name}'s cloud servers" if provider.locality == "local" else provider.name
         assessment = Assessment(
-            Level.ELEVATED, f"Send {what} to {provider.name}", f"{provider.name} ({provider.base_url})", provider.id, frozenset({EGRESS}),
+            Level.ELEVATED, f"Send {what} to {name}", f"{provider.name} ({provider.base_url})", provider.id, frozenset({EGRESS}),
             detail={"what": new, "characters": size, "provider": provider.name, "note": "If you decline, JARVIS continues with a local model when one is available."},
         )  # fmt: skip
         approved, _ = await permissions.request("cloud_share", "", assessment, who, "private data would leave this computer", digest_of("cloud_share", {"p": provider.id, "l": new}))
@@ -294,12 +326,17 @@ class ModelRouter:
 
     # -- streaming ----------------------------------------------------------------------------
     async def stream(self, req: ChatRequest, role: str, who: Requester, memory: dict[str, Any] | None = None) -> Stream:
-        """Yields one answer. A provider failure is invisible apart from a Reset and a Using event."""
+        """Yields one answer. A provider failure is invisible apart from a Reset and a Using event.
+
+        `memory` belongs to one task and holds the owner's answers about sharing data. Background work
+        sets `local_only` in it, because it must never interrupt the owner with a question.
+        """
         app = self._app
         routing = app.settings.current.routing
         memory = memory if memory is not None else {}
         vision = any(m.images for m in req.messages)
-        chain = self.chain(role, vision=vision, tools=bool(req.tools))
+        local_only = routing.local_only or bool(memory.get("local_only"))
+        chain = self.chain(role, vision=vision, tools=bool(req.tools), local_only=local_only)
         attempts: list[dict[str, str]] = []
         if not chain and vision:
             raise AllModelsFailed([], "No model that can see images is set up. Turn on 'Vision' for a model that supports it on the AI Models page.")
@@ -310,8 +347,17 @@ class ModelRouter:
                 attempts.append({"id": model.id, "label": label, "reason": why})
                 previous = previous or label
                 continue
-            if not await self._may_share(provider, req, who, memory):
-                attempts.append({"id": model.id, "label": label, "reason": "you kept this data on this computer."})
+            try:
+                if local_only and not await self._confirm_local(provider, model):
+                    attempts.append({"id": model.id, "label": label, "reason": "it runs on Ollama's servers, and only local models are allowed."})
+                    continue
+                if not await self._may_share(provider, model, req, who, memory):
+                    attempts.append({"id": model.id, "label": label, "reason": "you kept this data on this computer."})
+                    continue
+            except ProviderError as exc:  # the local server could not even be asked where the model runs
+                self._mark(provider, model, exc)
+                attempts.append({"id": model.id, "label": label, "reason": exc.message})
+                previous = label
                 continue
             if failed_at:
                 app.metrics.record("llm.switch_ms", (time.perf_counter() - failed_at) * 1000, to=model.id)
@@ -319,7 +365,7 @@ class ModelRouter:
             if attempts:
                 app.audit.log("model", f"switched to {label}", actor=who.actor, target=model.id, status="switched", run_id=who.run_id, reason=reason, previous=previous)
                 app.bus.publish("model.switched", run_id=who.run_id, model=model.id, label=label, previous=previous, reason=reason)
-            yield Using(provider.id, model.model, model.id, label, provider.locality, previous if attempts else "", reason)
+            yield Using(provider.id, model.model, model.id, label, self.locality(provider, model), previous if attempts else "", reason)
 
             for attempt in range(routing.max_retries + 1):
                 sent_text = False
@@ -407,7 +453,7 @@ class ModelRouter:
 
     @asynccontextmanager
     async def _slot(self, provider: ProviderConfig, model: ModelConfig) -> AsyncIterator[None]:
-        if provider.locality != "local":
+        if self.locality(provider, model) != "local":
             async with self._cloud:
                 yield
             return
@@ -450,9 +496,11 @@ class ModelRouter:
         """Embeddings for memory search. Stays on this computer unless the owner allowed cloud use."""
         allow_cloud = self._app.settings.current.routing.private_data_to_cloud == "allow"
         for provider, model in self.chain("embedding"):
-            if (provider.locality != "local" and not allow_cloud) or self.why_unavailable(provider, model):
+            if self.why_unavailable(provider, model):
                 continue
             try:
+                if not allow_cloud and not await self._confirm_local(provider, model):
+                    continue
                 async with self._slot(provider, model):
                     vectors = await self.adapter(provider).embed(model, texts)
                 self._count(provider, model, request=True)
@@ -475,10 +523,10 @@ class ModelRouter:
                 official = None
             used = self.usage_today(provider, model) if provider else {}
             out.append({
-                **model.model_dump(mode="json"), "provider_name": provider.name if provider else model.provider, "locality": provider.locality if provider else "",
+                **model.model_dump(mode="json"), "provider_name": provider.name if provider else model.provider, "locality": self.locality(provider, model) if provider else "",
                 "tier": provider.tier if provider else "", "health": asdict(shown), "usable": not self.why_unavailable(provider, model),
                 "why": self.why_unavailable(provider, model), "used_today": used, "official_quota": official,
-                "own_limit": model.daily_request_limit, "resets_at": next_reset(provider) if provider and provider.locality == "cloud" else None,
+                "own_limit": model.daily_request_limit, "resets_at": next_reset(provider) if provider and self.locality(provider, model) == "cloud" else None,
             })  # fmt: skip
         return out
 

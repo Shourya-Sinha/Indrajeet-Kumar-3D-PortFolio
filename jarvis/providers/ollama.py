@@ -27,6 +27,12 @@ from .types import (
 )
 
 
+def has_cloud_tag(name: str) -> bool:
+    """Ollama names models that run on its own servers `x:cloud` or `x:120b-cloud`."""
+    tag = name.lower().rpartition(":")[2] if ":" in name else ""
+    return tag == "cloud" or tag.endswith("-cloud")
+
+
 class OllamaAdapter(Adapter):
     kind = "ollama"
     keep_alive = "10m"
@@ -125,7 +131,7 @@ class OllamaAdapter(Adapter):
 
     async def list_models(self) -> list[RemoteModel]:
         body = await self._json("GET", self.url("/api/tags"), timeout=5)
-        return [RemoteModel(m["name"], size_bytes=m.get("size"), detail={**(m.get("details") or {}), "digest": (m.get("digest") or "")[:12]}) for m in body.get("models", [])]
+        return [RemoteModel(m["name"], size_bytes=m.get("size"), detail={**(m.get("details") or {}), "digest": (m.get("digest") or "")[:12], "remote_host": m.get("remote_host") or ""}) for m in body.get("models", [])]
 
     async def show(self, name: str) -> dict[str, Any]:
         body = await self._json("POST", self.url("/api/show"), {"model": name})

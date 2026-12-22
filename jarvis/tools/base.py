@@ -78,6 +78,7 @@ class Tool:
     audit: Literal["full", "summary"] = "full"  # "summary" keeps argument values out of the log
     returns: dict[str, Any] = field(default_factory=lambda: {"type": "string"})
     owner_only: bool = False  # controls in the UI that models never see
+    serial: bool = False  # never run side by side with other calls, even though it only reads
 
     def input_schema(self) -> dict[str, Any]:
         return compact_schema(self.params.model_json_schema())
