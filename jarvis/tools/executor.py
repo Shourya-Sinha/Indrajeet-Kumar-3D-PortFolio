@@ -33,6 +33,7 @@ class LiveOutput:
 
     def __init__(self, app: Jarvis, call_id: str, run_id: str | None) -> None:
         self._app, self._call_id, self._run_id, self._rest = app, call_id, run_id, ""
+        self._in_key = False  # inside a private key block
 
     def __call__(self, text: str) -> None:
         lines, _, self._rest = (self._rest + text).rpartition("\n")
@@ -45,6 +46,13 @@ class LiveOutput:
             self._rest = ""
 
     def _send(self, text: str) -> None:
+        if self._in_key:
+            _, end, text = text.partition("-----END ")
+            if not end:
+                return
+            self._in_key, text = False, text.partition("-----\n")[2]
+        start = text.rfind("-----BEGIN ")
+        self._in_key = start >= 0 and "PRIVATE KEY" in text[start:].split("\n", 1)[0] and "-----END " not in text[start:]
         self._app.bus.publish("tool.output", call_id=self._call_id, run_id=self._run_id, text=self._app.secrets.redact(text))
 
 

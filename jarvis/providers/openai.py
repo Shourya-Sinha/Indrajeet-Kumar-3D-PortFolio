@@ -204,10 +204,13 @@ class OpenAIAdapter(Adapter):
 
     async def transcribe(self, model: str, wav: bytes, language: str | None, timeout: float = 60) -> dict[str, Any]:
         data = {"model": model, "response_format": "verbose_json", **({"language": language} if language else {})}
-        try:
-            response = await self.client.post(self.url("/audio/transcriptions"), headers=self.headers(), data=data, files={"file": ("speech.wav", wav, "audio/wav")}, timeout=timeout)
-        except httpx.HTTPError as exc:
-            raise self._transport_error(exc, timeout) from exc
+        for attempt in (1, 2):  # an idle connection the server has closed fails at once: a second try opens a new one
+            try:
+                response = await self.client.post(self.url("/audio/transcriptions"), headers=self.headers(), data=data, files={"file": ("speech.wav", wav, "audio/wav")}, timeout=timeout)
+                break
+            except httpx.HTTPError as exc:
+                if attempt == 2 or isinstance(exc, httpx.TimeoutException):
+                    raise self._transport_error(exc, timeout) from exc
         if response.status_code >= 400:
             self._raise_for(response.status_code, response.content, response.headers)
         return response.json()

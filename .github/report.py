@@ -26,7 +26,10 @@ for case in cases:
         skipped.append(f"{label}: {case.find('skipped').get('message')}")
 slow = sorted(cases, key=lambda c: -float(c.get("time", 0)))[:6]
 summary = f"{len(cases) - len(bad) - len(skipped)} passed, {len(bad)} failed, {len(skipped)} skipped\nslowest: " + ", ".join(f"{c.get('name')} {float(c.get('time', 0)):.1f}s" for c in slow)
-note("notice", name, summary + "\n" + "\n".join(skipped))
+details = [f"{case.get('name')}: {p.get('value')}" for case in cases for p in case.iter("property")]
+note("notice", name, summary + "\n" + "\n".join(sorted(set(skipped))[:12]))
+if details:
+    note("notice", f"{name} details", "\n".join(details))
 # GitHub shows at most ten annotations of a kind per step, so failures are packed together.
 pack = ""
 for label, text in bad:

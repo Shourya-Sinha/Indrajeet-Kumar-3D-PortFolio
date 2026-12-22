@@ -194,10 +194,23 @@ class TestNetworkPaths:
         assert policy._known_share(r"\\NAS\media\films\a.mkv") and policy._known_share("//nas/media")
         assert not policy._known_share(r"\\nas\private\a") and not policy._known_share(r"\\nas.evil.example\media")
 
-    @pytest.mark.parametrize("command", [r"dir \\evil.example\share", r"type \\evil.example\s\a.txt", "Get-Content //evil.example/s/a", r"git diff \\1.2.3.4\x\y", r"cat '\\?\UNC\evil\s\a'", r"findstr x /f:\\evil\s\a \\evil\s\b"])
+    @pytest.mark.parametrize("command", [r"dir \\evil.example\share", r"type \\evil.example\s\a.txt", "Get-Content //evil.example/s/a", r"git diff \\1.2.3.4\x\y", r"cat '\\?\UNC\evil\s\a'", r"findstr x /f:\\evil\s\a \\evil\s\b", r"Get-Content -Path:\\evil.example\s\a", r"gc FileSystem::\\evil.example\s\a", r"gc Microsoft.PowerShell.Core\FileSystem::\\evil\s\a"])
     def test_commands_that_name_one_need_approval(self, area, command):
         assert classify(command, area[1]).level >= Level.ELEVATED
 
-    @pytest.mark.parametrize("command", ["git log --format=%h\\n", r"findstr /s \d+ a.txt", "git remote -v"])
+    @pytest.mark.parametrize("command", ["git log --format=%h\\n", r"findstr /s a\.b a.txt", "git remote -v"])
     def test_ordinary_backslashes_are_not_network_paths(self, area, command):
+        assert classify(command, area[1]).level == Level.NORMAL
+
+
+class TestPowerShellForms:
+    @pytest.mark.parametrize("command", ["Get-Content -Path:/home/other/a.txt", "Get-Content -LiteralPath:/home/other/a.txt", "gc FileSystem::/home/other/a", r"Get-Item HKLM:\SOFTWARE\x", "gci Cert:", r"Get-ChildItem Registry::HKEY_LOCAL_MACHINE", "dir env:"])
+    def test_reading_elsewhere_needs_approval(self, area, command):
+        assert classify(command, area[1]).level == Level.ELEVATED
+
+    def test_protected_files_in_the_colon_form(self, area):
+        assert classify("Get-Content -Path:.env", area[1]).deny and classify("gc -Path:~/.ssh/id_rsa", area[1]).deny
+
+    @pytest.mark.parametrize("command", ["Get-Content -Path:notes.txt", 'findstr /C:"two words" notes.txt', "Get-ChildItem -Recurse:$true"])
+    def test_ordinary_reading_stays_free(self, area, command):
         assert classify(command, area[1]).level == Level.NORMAL

@@ -1,6 +1,9 @@
 """Desktop control rules, on a simulated screen."""
 
 import asyncio
+import os
+import time
+from pathlib import Path
 
 import pytest
 
@@ -199,7 +202,8 @@ class TestOffLimits:
     async def test_password_fields(self, app, screen):
         window = screen.window("Sign in", "app.exe")
         secret = screen.add(window, "text field", "Password", 200, 300, password=True, value="hunter2")
-        assert "hunter2" not in (await use(app, "screen_read")).content.replace(repr(secret.value), "")
+        read = await use(app, "screen_read")
+        assert "hunter2" not in read.content and "(password, hidden)" in read.content
         screen.focus_on = secret
         assert "never handles passwords" in (await use(app, "type_text", text="abc")).summary
         assert "never handles passwords" in (await use(app, "type_text", text="abc", into="Password")).summary
@@ -296,6 +300,32 @@ class TestWindows:
         assert result.private and result.untrusted and "* Untitled - Notepad" in result.content
 
 
+class TestClipboardAndSelection:
+    async def test_copying_text(self, app, screen):
+        assert (await use(app, "clipboard", action="write", text="hello")).ok and screen.clip == "hello"
+        read = await use(app, "clipboard")
+        assert read.content == "hello" and read.private and read.untrusted
+        assert not (await use(app, "clipboard", action="write", text="gsk_abcdefghijklmnopqrstuvwxyz")).ok and screen.clip == "hello"
+
+    async def test_selecting_text(self, app, screen):
+        window, _ = notepad(screen)
+        screen.texts[window.handle] = "one two three"
+        assert (await use(app, "text_select", text="two")).ok
+        assert "was not found" in (await use(app, "text_select", text="nine")).summary
+
+    async def test_scroll_and_screenshot(self, app, screen):
+        notepad(screen)
+        assert (await use(app, "scroll", direction="down", amount=3)).ok and ("wheel", -1) in [e[:2] for e in screen.log] or ("wheel", -3) in screen.log
+        shot = await use(app, "screen_capture")
+        picture = app.paths.captures / shot.data["capture"]
+        assert picture.read_bytes()[:4] == b"\x89PNG"
+        os.utime(picture, (time.time() - 90 * 60,) * 2)
+        upkeep = asyncio.create_task(app._upkeep())
+        await asyncio.sleep(0.05)
+        upkeep.cancel()
+        assert not picture.exists()  # screenshots are kept for 30 minutes only
+
+
 class TestLooking:
     async def test_same_picture_and_question_uses_the_model_once(self, app, screen, fleet, approve):
         approve(True)
@@ -335,7 +365,7 @@ class TestOpening:
         approve(False)
         assert (await use(app, "path_open", path="notes.txt")).ok
         assert not (await use(app, "path_open", path="setup.bat")).ok
-        assert [o.rsplit("/", 1)[-1] for o in opened] == ["notes.txt"]
+        assert [Path(o).name for o in opened] == ["notes.txt"]
 
     async def test_own_folders_open_without_being_authorized(self, app, monkeypatch, tmp_path):
         opened = []
@@ -346,6 +376,11 @@ class TestOpening:
         (tmp_path / "me" / "Other").mkdir()
         assert (await use(app, "path_open", path="~/Downloads")).ok
         assert not (await use(app, "path_open", path="~/Other")).ok and len(opened) == 1
+
+    async def test_web_page_in_the_owners_browser(self, app, monkeypatch):
+        opened = []
+        monkeypatch.setattr("jarvis.tools.desktop._shell_open", opened.append)
+        assert (await use(app, "web_open", url="http://127.0.0.1:5173/")).ok and opened == ["http://127.0.0.1:5173/"]
 
     @pytest.mark.parametrize("url", ["file:///etc/passwd", "javascript:alert(1)", "http://user:pw@host.example", "ms-settings:privacy"])
     async def test_only_web_addresses(self, app, monkeypatch, url):

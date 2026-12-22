@@ -116,6 +116,16 @@ def _head(segment: str) -> tuple[str, list[str]]:
     return re.sub(r"\.(?:exe|cmd|bat|com|ps1)$", "", head), words[1:]
 
 
+def pieces(word: str) -> list[str]:
+    """The values inside one argument: --file=path, -Path:path, /f:path, file=@path, >path, FileSystem::path."""
+    word = re.sub(r"^(?:-{1,2}[A-Za-z][\w-]*|/[A-Za-z]{1,2}):", "", word)
+    parts = re.split(r"[=<>@,;]+", re.sub(r"^(?:[\w.]+\\)?FileSystem::", "", word, flags=re.I))
+    return [p for p in parts if p and p.lower() not in ("/dev/null", "nul", "$null")]
+
+
+_OTHER_DRIVE = re.compile(r"^(?:HK(?:LM|CU|CR|CC|U)|Registry|Cert|WSMan|Env|HKEY_\w+)(?:::?|\\)", re.I)
+
+
 def _looks_like_path(word: str) -> bool:
     return bool(re.match(r"^(?:[a-zA-Z]:[\\/]|[\\/]|~|\.\.|%\w+%|\$env:|\$HOME)", word)) and not re.fullmatch(r"/[a-zA-Z?]{1,2}", word)
 
@@ -131,9 +141,8 @@ def classify(command: str, paths: PathPolicy) -> CommandVerdict:
         if pattern.search(text):
             return CommandVerdict(Level.CRITICAL, why, first, deny=f"This command {why}. JARVIS never runs it.")
     for word in tokens(text):
-        # Also catches --file=path, file=@path and >path forms.
-        for piece in re.split(r"[=<>@,;]+", word):
-            if piece and paths.is_sensitive(piece):
+        for piece in pieces(word):
+            if paths.is_sensitive(piece):
                 return CommandVerdict(
                     Level.CRITICAL, "touches a protected file", first, deny=f"The command names a protected file ({piece[:80]})."
                 )
@@ -141,8 +150,8 @@ def classify(command: str, paths: PathPolicy) -> CommandVerdict:
     for pattern, why in _CRITICAL:
         if pattern.search(text):
             return CommandVerdict(Level.CRITICAL, why, first)
-    pieces = (piece for word in tokens(text) for piece in re.split(r"[=<>@,;]+", word))
-    if any(re.match(r"[\\/]{2}[\w?.-]+[\\/]", piece) and is_network_path(piece) for piece in pieces):
+    named = [piece for word in tokens(text) for piece in pieces(word)]
+    if any(re.match(r"[\\/]{2}[\w?.-]+[\\/]", piece) and is_network_path(piece) for piece in named):
         return CommandVerdict(Level.ELEVATED, "opens a network folder, which signs in to that server with your Windows account", first)
 
     nested = bool(re.search(r"\$\(|`|<\(|\{", text))
@@ -173,7 +182,10 @@ def classify(command: str, paths: PathPolicy) -> CommandVerdict:
             read_only = False
             if reason == "reads information only":
                 reason = f"'{head}' runs a program"
-        elif read_only and any(_looks_like_path(a) and not paths.allowed(a) for a in args):
+        elif read_only and any(_OTHER_DRIVE.match(a) for arg in args for a in pieces(arg)):
+            read_only = False
+            reason = "reads the registry, certificates or environment settings"
+        elif read_only and any(_looks_like_path(a) and not paths.allowed(a) for arg in args for a in pieces(arg)):
             read_only = False
             reason = "reads outside the folders you authorized"
 

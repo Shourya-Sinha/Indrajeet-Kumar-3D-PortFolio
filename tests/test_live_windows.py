@@ -242,3 +242,39 @@ class TestSystem:
         store.delete("provider:test")
         assert SecretStore(tmp_path, "keyring").get("provider:test") is None
         assert not any("value-1234567890" in p.read_text(errors="ignore") for p in Path(tmp_path).rglob("*") if p.is_file())
+
+
+class TestVoice:
+    async def test_windows_voices_speak(self, app):
+        from jarvis.voice.speak import SapiEngine, choose
+
+        engine = SapiEngine()
+        voices = await asyncio.to_thread(engine.voices)
+        assert voices, "Windows has at least one voice"
+        voice = choose(voices, "en")
+        sound, rate = await asyncio.to_thread(engine.render, "JARVIS is ready. The build passed.", voice.id, 1.0)
+        assert rate == 22050 and len(sound) > rate and abs(sound).max() > 2000, (voice, len(sound))
+        fast, _ = await asyncio.to_thread(engine.render, "JARVIS is ready. The build passed.", voice.id, 1.6)
+        assert len(fast) < len(sound) * 0.85
+
+    async def test_stop_key_works_from_any_program(self, app, use, form):
+        """The key is pressed for real while another program is in front."""
+        app.settings.update({"desktop": {"stop_hotkey": "ctrl+alt+shift+f9", "talk_hotkey": "ctrl+alt+shift+f10"}})
+        await asyncio.sleep(0.3)
+        assert set(app.voice.hotkeys.active) == {"stop", "talk"}, app.voice.hotkeys.problems
+        backend = app.desktop._b
+
+        def press(key):
+            for name, down in (("ctrl", 1), ("alt", 1), ("shift", 1), (key, 1), (key, 0), ("shift", 0), ("alt", 0), ("ctrl", 0)):
+                backend.key(name, bool(down))
+                time.sleep(0.02)
+
+        sub = app.bus.subscribe("voice.error")
+        await asyncio.to_thread(press, "f10")
+        assert "microphone" in (await asyncio.wait_for(sub.get(), 5)).data["message"]  # this machine has none
+        await asyncio.to_thread(press, "f9")
+        for _ in range(50):
+            if app.estop.active:
+                break
+            await asyncio.sleep(0.05)
+        assert app.estop.active

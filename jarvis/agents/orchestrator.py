@@ -33,6 +33,7 @@ class Orchestrator:
         self._slots = asyncio.Semaphore(app.settings.current.performance.max_concurrent_runs)
         self._turns: dict[str, asyncio.Lock] = {}
         self._recent: tuple[str, str, str, float] = ("", "", "", 0.0)
+        self.current: str | None = None  # the conversation open on the screen; spoken requests continue it
         app.estop.on_trigger(self._on_estop)
         app.db.execute("UPDATE runs SET status='interrupted', error='JARVIS was closed while this ran' WHERE status IN ('running','queued')")
 
@@ -51,7 +52,7 @@ class Orchestrator:
         intent = parse(text)
         if agent in AGENTS and AGENTS[agent].tools:
             intent = Intent(agent, language=intent.language, control=intent.control)
-        conversation_id = self._conversation(conversation_id, text)
+        conversation_id = self.current = self._conversation(conversation_id, text)
         run_id = new_id("run")
         who = Requester(f"agent:{intent.agent}", source, run_id)
         run = RunState(run_id, conversation_id, text, source, intent.agent, who, intent.language, self._app.settings.current.active_project)
@@ -228,7 +229,7 @@ class Orchestrator:
             run.answer = phrases.ESTOP[language]
             log.info("emergency stop, %s runs ended", others)
         else:
-            app.bus.publish("voice.quiet")
+            app.bus.publish("voice.quiet", keep=run.id)  # the short confirmation may still be spoken
             stopped = self.cancel_all(run.id)
             active = len(app.executor.active)
             app.executor.cancel_all()

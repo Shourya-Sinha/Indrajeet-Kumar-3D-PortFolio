@@ -8,6 +8,7 @@ import sys
 from ..tools.base import ToolError
 
 IS_WINDOWS = sys.platform == "win32"
+NO_SPEAKER = "Windows reports no audio output device. Connect speakers or headphones and try again."
 
 
 def get_volume() -> dict[str, float | bool]:
@@ -23,10 +24,13 @@ def _endpoint():
         comtypes.CoInitialize()
     except OSError:
         pass  # this worker thread already has COM, in the other mode; that works too
-    device = AudioUtilities.GetSpeakers()
-    if device is None:
-        raise ToolError("Windows reports no audio output device.")
-    return device.EndpointVolume
+    try:
+        device = AudioUtilities.GetSpeakers()
+        if device is None:
+            raise ToolError(NO_SPEAKER)
+        return device.EndpointVolume
+    except comtypes.COMError as exc:
+        raise ToolError(NO_SPEAKER) from exc
 
 
 def set_volume(level: int | None = None, muted: bool | None = None, change: int | None = None) -> dict[str, float | bool]:

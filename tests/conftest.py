@@ -15,6 +15,7 @@ def pytest_collection_modifyitems(items):
     """Tests that need special equipment say so and are skipped, never silently passed."""
     needs = {
         "live_desktop": (sys.platform == "win32" and os.environ.get("JARVIS_LIVE_DESKTOP") == "1", "needs a Windows desktop and JARVIS_LIVE_DESKTOP=1"),
+        "live_speech": (bool(os.environ.get("JARVIS_LIVE_SPEECH")), "needs the internet and JARVIS_LIVE_SPEECH=<folder for models>"),
         "speech_models": (bool(os.environ.get("JARVIS_SPEECH_MODELS")), "needs JARVIS_SPEECH_MODELS=<folder with models>"),
     }
     for item in items:

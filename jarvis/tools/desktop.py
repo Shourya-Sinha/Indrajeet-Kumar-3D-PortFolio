@@ -290,7 +290,7 @@ async def screen_read(p: ScreenReadParams, ctx: ToolContext) -> ToolResult:
     lines = [f"Window: {snap.window.title} ({snap.window.process}). Snapshot {snap.id}, from {snap.source}."]
     for e in snap.elements[:160]:
         extra = "".join((
-            f" = {e.value[:80]!r}" if e.value and e.value != e.name else "", " (password, hidden)" if e.password else "", " [checked]" if e.checked else "",
+            f" = {e.value[:80]!r}" if e.value and e.value != e.name and not e.password else "", " (password, hidden)" if e.password else "", " [checked]" if e.checked else "",
             " [focused]" if e.focused else "", " [disabled]" if not e.enabled else "",
         ))  # fmt: skip
         lines.append(f"[{e.ref}] {e.role} {e.name!r}{extra} @{e.rect.center[0]},{e.rect.center[1]}")

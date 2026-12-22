@@ -262,3 +262,19 @@ async def test_live_output_is_masked_even_when_a_secret_arrives_in_two_pieces(ap
     live.flush()
     shown = "".join([(await sub.get()).data["text"] for _ in range(2)])
     assert shown == "token [redacted]\nnext line"
+
+
+async def test_a_private_key_in_live_output_is_masked_to_its_last_line(app):
+    from jarvis.tools.executor import LiveOutput
+
+    sub = app.bus.subscribe("tool.output")
+    live = LiveOutput(app, "call_1", "run_1")
+    for line in ("before\n", "-----BEGIN RSA PRIVATE KEY-----\n", "MIIEpAIBAAKCAQEA7\n", "c2VjcmV0c2VjcmV0\n", "-----END RSA PRIVATE KEY-----\nafter\n", "last\n"):
+        live(line)
+    live.flush()
+    app.bus.publish("tool.output", text="|")
+    shown = ""
+    while not shown.endswith("|"):
+        shown += (await sub.get()).data["text"]
+    assert "MII" not in shown and "c2Vj" not in shown
+    assert shown.startswith("before\n") and shown.endswith("after\nlast\n|")

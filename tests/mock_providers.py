@@ -179,6 +179,7 @@ class MockProviders:
             if words := self._words(step):
                 yield event("content_block_start", index=0, content_block={"type": "text", "text": ""})
                 for word in words:
+                    await asyncio.sleep(step.get("slow", 0))
                     yield event("content_block_delta", index=0, delta={"type": "text_delta", "text": word})
                 yield event("content_block_stop", index=0)
                 index = 1
@@ -218,6 +219,7 @@ class MockProviders:
                 return "data: " + json.dumps({"candidates": [{"content": {"role": "model", "parts": parts}, **extra}], "usageMetadata": {"promptTokenCount": 17, "candidatesTokenCount": 3}}) + "\r\n\r\n"
 
             for word in self._words(step):
+                await asyncio.sleep(step.get("slow", 0))
                 yield chunk([{"text": word}])
             if step.get("drop"):
                 raise Drop

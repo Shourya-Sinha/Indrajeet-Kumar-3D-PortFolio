@@ -31,6 +31,7 @@ from .security.urls import UrlPolicy
 from .tools import control, desktop, files, memory, system, terminal
 from .tools.base import ToolRegistry
 from .tools.executor import ToolExecutor
+from .voice.service import VoiceService
 
 log = logging.getLogger("jarvis")
 
@@ -66,6 +67,7 @@ class Jarvis:
         for module in (files, terminal, system, desktop, memory, control):
             self.tools.add(*module.tools())
         self.orchestrator = Orchestrator(self)
+        self.voice = VoiceService(self)
 
     @staticmethod
     def owner() -> Requester:
@@ -112,9 +114,11 @@ class Jarvis:
             make_dpi_aware()  # before this process creates any window
         self.spawn(self.monitor.run(), "system monitor")
         self.spawn(self._upkeep(), "upkeep")
+        await self.voice.start()
         self.audit.log("system", "JARVIS started")
 
     async def stop(self) -> None:
+        await self.voice.stop()
         self.orchestrator.cancel_all()
         self.executor.cancel_all()
         self.permissions.cancel_pending()
