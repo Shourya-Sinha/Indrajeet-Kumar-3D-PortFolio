@@ -8,6 +8,7 @@ import logging
 import platform
 import re
 import time
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from ..core.db import dumps, new_id
@@ -26,16 +27,49 @@ log = logging.getLogger("jarvis.runs")
 HISTORY_TOKENS = 2500
 
 
+class Places:
+    """Limits how many requests think at the same time. A changed limit counts at once."""
+
+    def __init__(self, limit: Callable[[], int]) -> None:
+        self._limit = limit
+        self._used = 0
+        self._waiting: list[asyncio.Future[None]] = []
+
+    async def __aenter__(self) -> None:
+        while self._used >= self._limit():
+            turn: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+            self._waiting.append(turn)
+            try:
+                await turn
+            finally:
+                self._waiting.remove(turn)
+        self._used += 1
+
+    async def __aexit__(self, *_problem: object) -> None:
+        self._used -= 1
+        self.look_again()
+
+    def look_again(self) -> None:
+        for turn in self._waiting:
+            if not turn.done():
+                turn.set_result(None)
+
+
 class Orchestrator:
     def __init__(self, app: Jarvis) -> None:
         self._app = app
         self.runs: dict[str, RunState] = {}  # active only
-        self._slots = asyncio.Semaphore(app.settings.current.performance.max_concurrent_runs)
+        self._places = Places(lambda: app.settings.current.performance.max_concurrent_runs)
+        app.settings.on_change(self._on_settings)
         self._turns: dict[str, asyncio.Lock] = {}
         self._recent: tuple[str, str, str, float] = ("", "", "", 0.0)
         self.current: str | None = None  # the conversation open on the screen; spoken requests continue it
         app.estop.on_trigger(self._on_estop)
         app.db.execute("UPDATE runs SET status='interrupted', error='JARVIS was closed while this ran' WHERE status IN ('running','queued')")
+
+    def _on_settings(self, _settings: object, changed: set[str]) -> None:
+        if "performance" in changed and self._app.loop and self._app.loop.is_running():
+            self._app.loop.call_soon_threadsafe(self._places.look_again)
 
     # -- entry points -------------------------------------------------------------------------
     def submit(self, text: str, *, source: str = "text", conversation_id: str | None = None, agent: str = "") -> RunState:
@@ -173,7 +207,7 @@ class Orchestrator:
                     await self._direct(run, intent)
                 else:
                     lock = self._turns.setdefault(run.conversation_id, asyncio.Lock())
-                    async with lock, self._slots:
+                    async with lock, self._places:
                         self._begin(run, started)
                         await self._think(run, intent)
             run.status = "done" if not run.error else "failed"

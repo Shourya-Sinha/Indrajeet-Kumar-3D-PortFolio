@@ -165,6 +165,10 @@ def _origin(ctx: ToolContext, url: str) -> str:
 
 
 def _assess_app(p: AppParams, ctx: ToolContext) -> Assessment:
+    from ..desktop.apps import changes_programs
+
+    if changes_programs(p.name):
+        return Assessment(Level.ELEVATED, f"Start '{p.name}'", p.name, effects=frozenset({EXEC, INPUT}), detail={"why": "This removes or changes a program."})
     return Assessment(Level.NORMAL, f"Open {p.name}", p.name, f"app:{fold(p.name)}", frozenset({INPUT, EXEC}))
 
 

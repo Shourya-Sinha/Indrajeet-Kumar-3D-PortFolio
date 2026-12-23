@@ -75,9 +75,9 @@ function Tests({ list, units, reload }: { list: M[]; units: M[]; reload: () => v
 }
 
 function Git({ state, reload }: { state: M | null; reload: () => void }) {
-  const [message, setMessage] = useState(''), [log, setLog] = useState(''), [review, setReview] = useState('');
+  const [message, setMessage] = useState(''), [review, setReview] = useState('');
   const { data } = useData<M>(state?.files.length ? '/projects/current/diff' : null, ['change.updated', 'tool.finished']);
-  useEffect(() => { if (state) tool('git_info', { what: 'log', limit: 12 }).then((r) => setLog(r.ok ? r.content : ''), () => undefined); }, [state]);
+  const { data: history } = useData<M>(state ? '/projects/current/log' : null, ['tool.finished']);
   if (!state) return <Empty>This folder is not a Git repository, or Git is not installed.</Empty>;
   const commit = async () => { const r = await tool('git_commit', { message }, 60); if (r.done && !r.ok) throw new Error(r.summary); setMessage(''); toast(r.summary || 'Committing', 'good'); reload(); };
   return (
@@ -85,7 +85,7 @@ function Git({ state, reload }: { state: M | null; reload: () => void }) {
       <Panel className="w4" title={<span className="row"><GitBranch size={15} />{state.branch}</span>} actions={<span className="small faint">{state.ahead ? `${state.ahead} ahead ` : ''}{state.behind ? `${state.behind} behind` : ''}</span>}>
         <div className="stack">{state.files.length ? <><ul className="small stack tight" style={{ paddingLeft: 0, listStyle: 'none' }}>{state.files.slice(0, 40).map((f: M) => <li key={f.path} className="row"><Tag tone={f.state === 'new' || f.state === 'added' ? 'good' : f.state === 'deleted' || f.state === 'conflict' ? 'bad' : 'warn'}>{f.state}</Tag><span className="mono cut">{f.path}</span></li>)}</ul><Field label="Message"><textarea rows={2} value={message} onChange={(e) => setMessage(e.target.value)} /></Field><div className="row wrap"><Act tone="main" disabled={message.trim().length < 3} run={commit}>Commit {count(state.files.length, 'file')}</Act><Act run={async () => { const r = await tool('code_review', { target: 'changes' }); setReview(r.content.split('\n\nDiff')[0]); }}>Find suspicious places</Act></div></> : <p className="soft">Everything is committed.</p>}{review && <pre className="out">{review}</pre>}</div>
       </Panel>
-      <div className="w8 stack">{state.files.length > 0 && <Panel title="Changes since the last commit" flush>{data ? <Diff text={data.diff} /> : <Loading />}</Panel>}<Panel title="Last commits"><pre className="out" style={{ margin: 0 }}>{log || 'None.'}</pre></Panel></div>
+      <div className="w8 stack">{state.files.length > 0 && <Panel title="Changes since the last commit" flush>{data ? <Diff text={data.diff} /> : <Loading />}</Panel>}<Panel title="Last commits"><pre className="out" style={{ margin: 0 }}>{history?.log || 'None.'}</pre></Panel></div>
     </div>
   );
 }

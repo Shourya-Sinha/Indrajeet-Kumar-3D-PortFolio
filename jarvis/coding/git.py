@@ -81,6 +81,10 @@ async def state(app: Jarvis, folder: Path) -> dict[str, Any] | None:
     return info
 
 
+async def history(app: Jarvis, folder: Path, limit: int = 12, *where: str) -> str:
+    return await must(app, folder, "log", f"-n{limit}", "--date=short", "--format=%h %ad %an: %s", *where)
+
+
 def summary(info: dict[str, Any]) -> str:
     sync = ", ".join(x for x in (f"{info['ahead']} ahead" if info["ahead"] else "", f"{info['behind']} behind" if info["behind"] else "") if x)
     head = f"On {info['branch']}" + (f" ({sync} of {info['upstream']})" if sync else "")

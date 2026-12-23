@@ -15,6 +15,7 @@ from typing import Any, Literal
 from urllib.parse import quote_plus
 
 from ..config.paths import data_file
+from ..desktop.apps import is_known
 
 Language = Literal["en", "hi", "hinglish"]
 
@@ -108,6 +109,8 @@ def open_step(name: str) -> Step | None:
     folder = re.sub(r"\s+(?:folder|फोल्डर|फ़ोल्डर)$", "", raw)
     if folder in FOLDERS and (folder != raw or folder in ("downloads", "documents")):
         return Step("path_open", {"path": f"~/{FOLDERS[folder]}"})
+    if is_known(raw):  # "file explorer" is a program, not a file
+        return Step("app_open", {"name": raw})
     if re.search(r"\b(?:project|file|folder|document|tab|issue|pr|pull request|ticket|account|port|connection|door|link|it|this|that|yeh|ye|isko|usko)\b", raw):
         return None  # needs context, so an agent handles it
     if raw == "browser":

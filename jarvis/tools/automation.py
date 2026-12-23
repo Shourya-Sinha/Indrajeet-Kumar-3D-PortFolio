@@ -133,13 +133,15 @@ async def workflow_run(p: RunParams, ctx: ToolContext) -> ToolResult:
     app = ctx.app
     workflow = app.automation.find(p.workflow)
     run_id, task = app.automation.start(workflow["id"], ctx.who.source)
+    # A step in words needs a free place among the running requests, and this one may hold the last.
+    waits = 3 if ctx.who.run_id and any(step.get("ask") for step in workflow["steps"]) else 60
     try:
-        done, _ = await asyncio.wait({task}, timeout=60)
+        done, _ = await asyncio.wait({task}, timeout=waits)
     except asyncio.CancelledError:
         app.automation.cancel(run_id)
         raise
     if not done:
-        return ToolResult(f"'{workflow['name']}' is running; it takes longer", data={"run": run_id})
+        return ToolResult(f"'{workflow['name']}' is running. Its result appears under Automation", data={"run": run_id})
     if task.cancelled():
         return ToolResult(f"'{workflow['name']}' was stopped", data={"run": run_id}, ok=False)
     result = task.result()

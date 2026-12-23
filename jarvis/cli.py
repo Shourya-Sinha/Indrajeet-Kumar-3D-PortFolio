@@ -227,7 +227,7 @@ def autostart(args: argparse.Namespace) -> int:
     import winreg
 
     program = Path(sys.executable).with_name("pythonw.exe")
-    command = f'"{program if program.is_file() else sys.executable}" -m jarvis start --no-browser'
+    command = f'"{program if program.is_file() else sys.executable}" -P -m jarvis start --no-browser'
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run") as key:
         if args.state == "on":
             winreg.SetValueEx(key, "JARVIS", 0, winreg.REG_SZ, command)

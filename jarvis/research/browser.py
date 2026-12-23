@@ -10,6 +10,7 @@ import asyncio
 import importlib.util
 import logging
 import os
+import re
 import shutil
 import sys
 import time
@@ -79,6 +80,13 @@ class Browser:
         self.controls: list[dict[str, Any]] = []
         self.read_at = ""  # the address the controls belong to
         self.blocked: list[str] = []
+        app.settings.on_change(self._on_settings)
+
+    def _on_settings(self, _settings: Any, changed: set[str]) -> None:
+        """An open window has the old settings, and one that is not allowed any more must not stay open."""
+        loop = self._app.loop
+        if "browser" in changed and self._context is not None and loop and loop.is_running():
+            loop.call_soon_threadsafe(lambda: self._app.spawn(self.close(), "browser closed after a change of its settings"))
 
     # -- starting -----------------------------------------------------------------------------
     def channel(self) -> tuple[str, str]:
@@ -113,19 +121,22 @@ class Browser:
 
             s = self._app.settings.current.browser
             channel, program = self.channel()
-            self._playwright = await async_playwright().start()
             screen = sys.platform in ("win32", "darwin") or bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
             headless = s.headless == "yes" or (s.headless == "auto" and not screen)
             options: dict[str, Any] = {"channel": channel} if channel else {"executable_path": program}
             if hasattr(os, "geteuid") and os.geteuid() == 0:
-                options["chromium_sandbox"] = False  # Chromium refuses its sandbox for root
+                raise ToolError("JARVIS runs as root. Then the browser would have no sandbox around web pages, so it is not started. Run JARVIS as a normal user.")
+            self._playwright = await async_playwright().start()
             try:
                 self._context = await self._playwright.chromium.launch_persistent_context(
-                    str(self._app.paths.browser_profile), headless=headless, accept_downloads=False, service_workers="block", viewport=None if not headless else {"width": 1280, "height": 900}, **options
-                )
+                    str(self._app.paths.browser_profile), headless=headless, accept_downloads=False, service_workers="block", viewport=None if not headless else {"width": 1280, "height": 900},
+                    chromium_sandbox=True, **options,  # Playwright leaves the sandbox off unless told otherwise
+                )  # fmt: skip
             except Exception as exc:
                 await self._playwright.stop()
                 self._playwright = None
+                if re.search("no usable sandbox|sandboxing failed", str(exc), re.I):
+                    raise ToolError("The browser did not start, because this system does not give it a sandbox around web pages. The packages of Google Chrome and Microsoft Edge bring what is needed.") from exc
                 raise ToolError(f"The browser did not start: {str(exc).splitlines()[0][:300]}") from exc
             self._context.set_default_timeout(15_000)
             await self._context.route("**/*", self._gate)

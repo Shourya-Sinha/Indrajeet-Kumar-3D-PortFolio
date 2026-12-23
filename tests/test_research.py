@@ -1,10 +1,12 @@
 """Web research: searching, reading, sources, notes, and what happens when a website tries to give orders."""
 
+import asyncio
 import json
 import os
 import shutil
 from pathlib import Path
 
+import psutil
 import pytest
 from starlette.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
 from starlette.routing import Route
@@ -249,6 +251,20 @@ class TestBrowser:
         assert (await use(app, "browser_act", action="click", target="add to cart")).ok
         page = await use(app, "browser_read")
         assert "In the cart: Blue" in page.content and "= 'Asha'" in page.content
+
+    async def test_pages_stay_in_the_sandbox_of_the_browser(self, app, shop):
+        """Playwright starts Chromium without its sandbox unless told otherwise. What counts is the running program."""
+        await use(app, "browser_open", url=shop)
+        commands = [p.info["cmdline"] or [] for p in psutil.process_iter(["cmdline"]) if str(app.paths.browser_profile) in " ".join(p.info["cmdline"] or [])]
+        assert commands and not [c for c in commands if "--no-sandbox" in c or "--disable-setuid-sandbox" in c]
+
+    async def test_a_window_with_old_settings_is_closed(self, app, shop):
+        await use(app, "browser_open", url=shop)
+        app.settings.update({"browser": {"enabled": False}})
+        async with asyncio.timeout(15):
+            while app.browser._context or app.browser._playwright:
+                await asyncio.sleep(0.02)
+        assert "switched off" in (await use(app, "browser_open", url=shop)).summary
 
     async def test_passwords_and_card_numbers_are_left_to_the_owner(self, app, shop):
         await use(app, "browser_open", url=shop)

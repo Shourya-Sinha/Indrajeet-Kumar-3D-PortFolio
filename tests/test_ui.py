@@ -385,9 +385,8 @@ class TestKeeping:
         await ui.go("settings/files")
         await ui.page.get_by_label("Rights").select_option(label="only read")
         await ui.page.get_by_role("button", name="Add a folder").click()
-        await ui.page.evaluate("0")
         dialog = ui.page.get_by_role("dialog")
-        await dialog.get_by_role("button", name="Home").wait_for()
+        await dialog.get_by_role("button", name="Home").click()  # on Windows it begins with the drives
         await dialog.get_by_role("button", name="Allow this folder").click()
         await dialog.wait_for(state="detached")
         assert [r.access for r in app.settings.current.files.roots] == ["read", "read"]

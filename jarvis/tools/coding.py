@@ -225,7 +225,7 @@ async def git_info(p: GitParams, ctx: ToolContext) -> ToolResult:
         text = g.summary(state) + "".join(f"\n{f['state']}{' (staged)' if f['staged'] else ''}: {f['path']}" for f in state["files"][:200])
         return ToolResult(g.summary(state), text, state, private=_private(project))
     if p.what == "log":
-        text = await g.must(app, root, "log", f"-n{p.limit}", "--date=short", "--format=%h %ad %an: %s", *ref, *path)
+        text = await g.history(app, root, p.limit, *ref, *path)
         summary = f"The last {len(text.splitlines())} commits"
     elif p.what == "branches":
         text = await g.must(app, root, "branch", "-a", "--sort=-committerdate", "--format=%(HEAD) %(refname:short) %(committerdate:short) %(contents:subject)")

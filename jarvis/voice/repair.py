@@ -96,7 +96,7 @@ def candidates(text: str) -> list[str]:
     if not re.search(r"[\u0900-\u097f]", plain):
         for pattern, right in _LATIN:
             plain = pattern.sub(right, plain)
-        return [plain]
+        return [re.sub(r"^(Open|Close|Start|Launch)(?=[A-Z][a-z])", r"\1 ", plain)]  # "OpenTask Manager"
     found = plain.split()
     fixed = " ".join(_word(w, i == len(found) - 1) for i, w in enumerate(found))
     fixed = re.sub(r"\b(" + "|".join(_NUMBERS) + r")(?= (?:प्रतिशत|परसेंट)|$)", lambda m: str(_NUMBERS[m[1]]), fixed)

@@ -27,6 +27,9 @@ export function bytes(n: number | null | undefined): string {
   return `${value >= 100 || step === 0 ? Math.round(value) : value.toFixed(1)} ${units[step]}`;
 }
 
+/** Working memory, counted like Windows' Task Manager and the answers of JARVIS: 1 GB = 1024 MB. */
+export const memory = (mb: number | null | undefined) => (!mb ? '0 MB' : mb < 1000 ? `${Math.round(mb)} MB` : `${(mb / 1024).toFixed(1)} GB`);
+
 export const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
 export const cap = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 export const words = (id: string) => (id.charAt(0).toUpperCase() + id.slice(1)).replace(/[_-]/g, ' ');

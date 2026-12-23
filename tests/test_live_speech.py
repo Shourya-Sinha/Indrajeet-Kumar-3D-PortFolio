@@ -43,13 +43,32 @@ def say(voice, text, language):
     return noise.clip(-32768, 32767).astype(np.int16)
 
 
-@pytest.mark.parametrize("text", ["Open VS Code.", "Search my Java project for authentication bugs.", "Check git status in PowerShell.", "Stop everything.", "Set the volume to thirty percent."])
-async def test_english(voice, text, record_property):
-    heard = await voice._recognize(say(voice, text, "en"))
-    record_property("heard", f"{text} -> {heard.text} ({heard.ms:.0f} ms)")
-    wanted = {w.strip(".").lower() for w in text.split()}
-    got = {w.strip(".,!").lower() for w in heard.text.replace("30%", "thirty percent").split()}
-    assert len(wanted & got) >= len(wanted) * 0.7, heard.text
+ENGLISH = {
+    "Open VS Code.": ("app_open", "Visual Studio Code"), "Open File Explorer.": ("app_open", "File Explorer"), "Check git status in PowerShell.": ("terminal_run", "git status"), "Set the volume to thirty percent.": ("volume", "30"),
+    "Stop everything.": ("stop", ""), "Search my Java project for authentication bugs.": ("", ""),
+}  # fmt: skip
+
+
+async def test_english_commands(voice, record_property):
+    """What counts is what JARVIS would do, not how the recognizer spells it."""
+    from jarvis.desktop.apps import locate
+    from jarvis.voice.repair import understood
+
+    menu = {t: t for t in ("Visual Studio Code", "Visual Studio 2026", "File Explorer", "Google Chrome", "Notepad", "Windows PowerShell")}
+    lines, wrong = [], []
+    for text, (tool, detail) in ENGLISH.items():
+        heard = await voice._recognize(say(voice, text, "en"))
+        _, intent = understood(heard.text)
+        got = intent.control or (intent.steps[0].tool if intent.steps else "")
+        args = str(list(intent.steps[0].args.values())) if intent.steps else ""
+        if got == "app_open":
+            args = locate(intent.steps[0].args["name"], menu)[0]
+        lines.append(f"{text} -> {heard.text} -> {got} {args} ({heard.ms:.0f} ms)")
+        same = len({w.strip(".,!").lower() for w in heard.text.split()} & {w.strip(".").lower() for w in text.split()})
+        if got != tool or detail not in args or (not tool and same < 5):
+            wrong.append(lines[-1])
+    record_property("heard", " || ".join(lines))
+    assert not wrong
 
 
 HINDI = {

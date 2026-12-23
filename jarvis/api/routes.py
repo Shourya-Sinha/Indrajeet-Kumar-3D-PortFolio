@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import psutil
 from fastapi import APIRouter, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from .. import __version__
 from ..agents.definitions import AGENTS
@@ -36,74 +36,80 @@ SECRET_NAMES = ("search:tavily", "search:brave")
 MANAGED = {"providers", "models", "roles", "version"}
 
 
-class Pair(BaseModel):
+class Body(BaseModel):
+    """What a request may contain. An unknown field is an error, so a typo in the panel never passes silently."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class Pair(Body):
     code: str = Field(max_length=40)
     label: str = Field("", max_length=120)
 
 
-class Ask(BaseModel):
+class Ask(Body):
     text: str = Field(min_length=1, max_length=60_000)
     conversation_id: str | None = None
     agent: str = ""
     source: Literal["text", "voice"] = "text"
 
 
-class Call(BaseModel):
+class Call(Body):
     args: dict[str, Any] = Field(default_factory=dict)
     wait_s: float = Field(20, ge=0, le=60)
 
 
-class Answer(BaseModel):
+class Answer(Body):
     approve: bool
     scope: Literal["once", "run", "session"] = "once"
     confirm: str = Field("", max_length=200)
 
 
-class Text(BaseModel):
+class Text(Body):
     text: str = Field("", max_length=2000)
 
 
-class Title(BaseModel):
+class Title(Body):
     title: str = Field(min_length=1, max_length=120)
 
 
-class Policy(BaseModel):
+class Policy(Body):
     policy: Literal["allow", "ask", "deny", "default"]
 
 
-class Secret(BaseModel):
+class Secret(Body):
     value: str = Field(min_length=4, max_length=500)
 
 
-class NewProvider(BaseModel):
+class NewProvider(Body):
     preset: str
     key: str = Field("", max_length=500)
     name: str = Field("", max_length=80)
     base_url: str = Field("", max_length=300)
 
 
-class NewModel(BaseModel):
+class NewModel(Body):
     provider: str
     model: str = Field(min_length=1, max_length=200)
     fields: dict[str, Any] = Field(default_factory=dict)
 
 
-class ModelRef(BaseModel):
+class ModelRef(Body):
     id: str = Field(min_length=1, max_length=260)
     patch: dict[str, Any] = Field(default_factory=dict)
     model: str = Field("", max_length=200)
 
 
-class Chain(BaseModel):
+class Chain(Body):
     role: str
     chain: list[str] = Field(max_length=30)
 
 
-class Name(BaseModel):
+class Name(Body):
     name: str = Field(min_length=1, max_length=300)
 
 
-class NewMemory(BaseModel):
+class NewMemory(Body):
     kind: str
     content: str = Field(min_length=1, max_length=8000)
     title: str = Field("", max_length=200)
@@ -112,11 +118,11 @@ class NewMemory(BaseModel):
     sensitive: bool | None = None
 
 
-class Talk(BaseModel):
+class Talk(Body):
     action: Literal["down", "up", "toggle", "cancel", "quiet", "mute", "unmute"]
 
 
-class Speech(BaseModel):
+class Speech(Body):
     kind: Literal["wake", "stt", "tts"]
     item: str = Field(max_length=80)
 
@@ -669,6 +675,15 @@ def build(app: Jarvis, sessions: Sessions, shutdown: asyncio.Event) -> APIRouter
 
         root = Path(app.projects.current()["path"])
         return {"diff": app.secrets.redact(await git.must(app, root, "diff", "--no-ext-diff", "--no-textconv", "HEAD", limit=1_000_000))}
+
+    @r.get("/projects/current/log")
+    async def project_log() -> dict[str, str]:
+        from ..coding import git
+
+        try:
+            return {"log": app.secrets.redact(await git.history(app, Path(app.projects.current()["path"])))}
+        except ToolError:
+            return {"log": ""}  # a repository without commits
 
     @r.post("/changes/{change_id}/reject")
     async def reject_change(change_id: str) -> dict[str, Any]:

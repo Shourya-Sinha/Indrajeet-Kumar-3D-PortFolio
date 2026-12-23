@@ -1,7 +1,7 @@
 import { AppWindow, Camera, ExternalLink, Eye, Lock, Moon, Play, Power, RefreshCw, SkipBack, SkipForward, Sun, Volume1, Volume2, VolumeX } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { picture, tool } from '../lib/api';
-import { bytes, clockSeconds, took, when } from '../lib/format';
+import { clockSeconds, count, memory, took, when } from '../lib/format';
 import { failed, toast, useData, useLive } from '../lib/live';
 import { Act, Dot, Empty, Head, Level, Loading, Note, Panel, Tag, statusTone } from '../ui/kit';
 
@@ -44,7 +44,7 @@ export function Desktop() {
   const { data, error, reload } = useData<M>('/desktop', ['tool.finished']);
   const { data: machine } = useData<M>('/system');
   const [app, setApp] = useState(''), [question, setQuestion] = useState(''), [seen, setSeen] = useState(''), [url, setUrl] = useState('');
-  const windows = useLive((s) => s.boot?.platform === 'win32'), hands = useLive((s) => s.settings.desktop ?? {});
+  const windows = useLive((s) => s.boot?.platform === 'win32'), keep = useLive((s) => s.settings.retention?.captures_minutes);
   if (!data) return <Loading error={error} retry={reload} />;
   const off = !data.available;
   return (
@@ -69,9 +69,9 @@ export function Desktop() {
           <form className="row" onSubmit={(e) => (e.preventDefault(), url.trim() && void press('browser_open', { url: url.trim() }).then(() => reload(), failed))}><input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Web address" aria-label="Web address" disabled={!data.browser.available} /><button className="btn" disabled={!data.browser.available || !url.trim()}><ExternalLink size={15} />Open</button></form>
           {data.tabs.length > 0 && <div className="list">{data.tabs.map((t: M) => <div key={t.n} className="row" style={{ paddingInline: 0 }}><Dot tone={t.active ? 'live' : ''} /><span className="grow cut">{t.title || t.url}</span><Act small run={() => press('browser_tabs', { action: 'switch', tab: t.n }, true)}>Show</Act><Act small tone="bare" run={() => press('browser_tabs', { action: 'close', tab: t.n }, true)}>Close</Act></div>)}</div>}
         </div></Panel>
-        <Panel title="Screenshots" className="w6" actions={<span className="small faint">deleted after {hands.captures_minutes ?? 30} minutes</span>}>{data.captures.length ? <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 10 }}>{data.captures.slice(0, 6).map((c: M) => <figure key={c.name}><Shot name={c.name} /><figcaption className="small faint">{when(c.at)}</figcaption></figure>)}</div> : <p className="soft small">None right now.</p>}</Panel>
+        <Panel title="Screenshots" className="w6" actions={keep === undefined ? undefined : <span className="small faint">deleted after {count(keep, 'minute')}</span>}>{data.captures.length ? <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 10 }}>{data.captures.slice(0, 6).map((c: M) => <figure key={c.name}><Shot name={c.name} /><figcaption className="small faint">{when(c.at)}</figcaption></figure>)}</div> : <p className="soft small">None right now.</p>}</Panel>
         <Panel title="What it never touches" className="w6" actions={<a className="btn bare little" href="#/settings/desktop">Change</a>}><div className="stack"><p className="small soft">These programs are neither read nor clicked, and nothing is ever typed into a password field:</p><div className="row wrap tight">{data.hands_off.map((h: string) => <Tag key={h}>{h}</Tag>)}</div></div></Panel>
-        <Panel title="Busiest programs" flush scroll className="w12">{machine ? <table><thead><tr><th>Program</th><th className="right">Process</th><th className="right">Processor</th><th className="right">Memory</th><th /></tr></thead><tbody>{machine.processes.slice(0, 14).map((p: M) => <tr key={p.pid}><td>{p.name}</td><td className="right faint">{p.pid}</td><td className="right">{Math.round(p.cpu)}%</td><td className="right">{bytes(p.ram_mb * 1048576)}</td><td className="right"><Act small tone="bare" run={() => press('process_stop', { pid: p.pid })}>End</Act></td></tr>)}</tbody></table> : <Empty>Reading…</Empty>}</Panel>
+        <Panel title="Busiest programs" flush scroll className="w12">{machine ? <table><thead><tr><th>Program</th><th className="right">Process</th><th className="right">Processor</th><th className="right">Memory</th><th /></tr></thead><tbody>{machine.processes.slice(0, 14).map((p: M) => <tr key={p.pid}><td>{p.name}</td><td className="right faint">{p.pid}</td><td className="right">{Math.round(p.cpu)}%</td><td className="right">{memory(p.ram_mb)}</td><td className="right"><Act small tone="bare" run={() => press('process_stop', { pid: p.pid })}>End</Act></td></tr>)}</tbody></table> : <Empty>Reading…</Empty>}</Panel>
       </div>
     </>
   );

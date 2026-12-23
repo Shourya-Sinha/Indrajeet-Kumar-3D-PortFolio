@@ -13,6 +13,7 @@ from jarvis.voice.repair import PHRASES, understood
     ("डाउनलोड खोल्डर खोलो।", "path_open", {"path": "~/Downloads"}), ("Download Folder Holo", "path_open", {"path": "~/Downloads"}), ("download folder color", "path_open", {"path": "~/Downloads"}),
     ("सईव बतन पर क्लिक करो।", "ui_click", {"name": "save"}), ("सेव बटन पर लेक करो", "ui_click", {"name": "save"}), ("टेस्चलो।", "project_test", {}),
     ("पाबर्शें में गिट स्तीतस चेख करो।", "terminal_run", {"command": "git status"}), ("स्प्रीन पर क्या है?", "screen_look", None), ("Open VS Code.", "app_open", {"name": "vs code"}),
+    ("OpenTask Manager", "app_open", {"name": "task manager"}), ("Open File Explorer", "app_open", {"name": "file explorer"}),
 ])  # fmt: skip
 def test_misheard_commands(heard, tool, args):
     _, intent = understood(heard)

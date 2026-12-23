@@ -151,6 +151,43 @@ class TestWorkflows:
         with pytest.raises(ToolError, match="Emergency stop"):
             app.automation.start(workflow["id"])
 
+    async def test_what_is_due_during_an_emergency_stop(self, app, monkeypatch):
+        """An alarm still rings, because it only shows the owner's own words. Workflows do nothing, and say so."""
+        rang = []
+        monkeypatch.setattr(app.voice, "chime", lambda *a: rang.append(1))
+        await use(app, "reminder_set", text="Take the medicine", when="in 10 minutes", alarm=True)
+        workflow = await app.automation.save("Report", [{"tool": "clock"}], {"kind": "daily", "time": "09:00"})
+        app.estop.trigger("test")
+        notices = app.bus.subscribe("notification")
+        app.automation.tick(time.time() + 86400)
+        event = await asyncio.wait_for(anext(aiter(notices)), 2)
+        assert event.data["text"] == "Take the medicine" and rang == [1]
+        run = app.automation.runs(workflow["id"])[0]
+        assert run["status"] == "missed" and "emergency stop" in run["log"][0]["text"] and app.automation.get(workflow["id"])["next_run_at"] > time.time() + 86400
+        assert len(app.automation.runs()) == 1
+
+    async def test_a_forbidden_step_stays_forbidden(self, app):
+        """Saving a plan gives no rights. The step is judged again when it runs."""
+        for tool, args in (("file_read", {"path": "/etc/shadow"}), ("file_read", {"path": str(app.paths.settings)}), ("terminal_run", {"command": "cat /etc/shadow"})):
+            try:
+                workflow = await app.automation.save(f"Read {args}", [{"tool": tool, "args": args}], {"kind": "manual"}, approve=True)
+            except ToolError:
+                continue
+            run_id, _ = app.automation.start(workflow["id"])
+            run = await finished(app, run_id)
+            assert run["status"] == "failed" and "root:" not in str(run["log"]) and "version" not in str(run["log"]), run["log"]
+
+    async def test_a_step_in_words_does_not_wait_for_the_request_that_started_it(self, app, fleet):
+        app.settings.update({"performance": {"max_concurrent_runs": 1}})
+        await app.automation.save("News", [{"ask": "tell me a joke"}], {"kind": "manual"})
+        fleet.scripts["g1"] = [{"tool": "workflow_run", "args": {"workflow": "News"}}, {"text": "It is running."}, {"text": "A joke."}]
+        began = time.monotonic()
+        done, _ = await finish(app, "please think about it and then run that thing with the news", agent="automation")
+        assert done["status"] == "done" and time.monotonic() - began < 15
+        run = app.automation.runs()[0]
+        run = await finished(app, run["id"], 10)
+        assert run["status"] == "done" and run["log"][0]["text"] == "A joke."
+
 
 class TestPermissions:
     async def test_the_owner_confirms_what_an_agent_wants_to_save(self, app):

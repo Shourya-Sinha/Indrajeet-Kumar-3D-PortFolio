@@ -124,16 +124,26 @@ class TestVolume:
         slow.close()
 
     async def test_no_more_work_at_once_than_allowed(self, app, fleet):
-        app.settings.update({"performance": {"max_concurrent_runs": 3}})
-        fleet.scripts["g1"] = [{"text": "a b c d", "slow": 0.08}]
-        for i in range(8):
+        app.settings.update({"performance": {"max_concurrent_runs": 2}})
+        fleet.scripts["g1"] = [{"text": "a b c d " * 40, "slow": 0.05}]
+
+        async def most():
+            top = 0
+            for _ in range(25):
+                await asyncio.sleep(0.02)
+                top = max(top, sum(r.status == "running" for r in app.orchestrator.runs.values()))
+            return top
+
+        for i in range(9):
             app.orchestrator.submit(f"tell me story number {i}", conversation_id=None)
-        top = 0
-        for _ in range(60):
-            await asyncio.sleep(0.02)
-            top = max(top, sum(r.status == "running" for r in app.orchestrator.runs.values()))
-        assert 1 <= top <= 3
+        assert await most() == 2
+        app.settings.update({"performance": {"max_concurrent_runs": 5}})  # counts at once, also for those already waiting
+        assert await most() == 5
         app.orchestrator.cancel_all()
+        await asyncio.sleep(0.1)
+        fleet.scripts["g1"] = [{"text": "Free again."}]
+        done, _ = await finish(app, "tell me something new")
+        assert done["text"] == "Free again."
 
 
 class TestWarmUp:

@@ -104,7 +104,8 @@ Run 'Installing JARVIS' $exe @('-m', 'pip', 'install', '--quiet', '--force-reins
 Head '4. Command and Start menu'
 $bin = Join-Path $target 'bin'
 New-Item -ItemType Directory -Force $bin | Out-Null
-Set-Content -Encoding ascii (Join-Path $bin 'jarvis.cmd') "@echo off`r`n`"%~dp0..\venv\Scripts\python.exe`" -m jarvis %*"
+# -P: the installed program counts, also when the terminal is in a folder that contains something called jarvis.
+Set-Content -Encoding ascii (Join-Path $bin 'jarvis.cmd') "@echo off`r`n`"%~dp0..\venv\Scripts\python.exe`" -P -m jarvis %*"
 $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
 if (($userPath -split ';') -notcontains $bin) { [Environment]::SetEnvironmentVariable('Path', (@($userPath.TrimEnd(';'), $bin) | Where-Object { $_ }) -join ';', 'User') }
 $env:Path = "$env:Path;$bin"
@@ -112,7 +113,7 @@ Say 'The command "jarvis" works in every new terminal.'
 if (-not $NoShortcut) {
     $link = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath('Programs')) 'JARVIS.lnk'))
     $link.TargetPath = Join-Path $venv 'Scripts\pythonw.exe'
-    $link.Arguments = '-m jarvis start'
+    $link.Arguments = '-P -m jarvis start'
     $link.WorkingDirectory = $env:USERPROFILE
     $link.IconLocation = (Join-Path $venv 'Lib\site-packages\jarvis\data\jarvis.ico')
     $link.Description = 'JARVIS, your assistant on this computer'

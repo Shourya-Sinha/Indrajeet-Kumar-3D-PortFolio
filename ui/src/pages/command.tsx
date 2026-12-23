@@ -1,7 +1,7 @@
 import { AudioLines, Columns2, History, Mic, Paperclip, Plus, Send, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { api } from '../lib/api';
-import { bytes, clip, count, took, when } from '../lib/format';
+import { bytes, clip, count, memory, took, when } from '../lib/format';
 import { ask, failed, newConversation, openConversation, saveSettings, toast, useData, useLive, type Run } from '../lib/live';
 import { useBrowserSound } from '../lib/sound';
 import { Act, Button, Check, Dot, Empty, Level, Meter, Modal, Note, Panel, Spark, Tag, severityTone, statusTone } from '../ui/kit';
@@ -32,11 +32,11 @@ function System() {
     <Panel title="This computer">
       <div className="stack">
         <div><div className="row small"><span className="grow soft">Processor</span><span>{Math.round(Number(s.cpu))}%</span></div><Spark values={all.map((x) => Number(x.cpu))} /></div>
-        {line('Memory', Number(s.ram), `${bytes(Number(s.ram_used_mb) * 1048576)} of ${bytes(Number(s.ram_total_mb) * 1048576)}`)}
-        {s.gpu !== undefined && line('Graphics', Number(s.gpu), `${s.gpu}%, ${bytes(Number(s.vram_used_mb) * 1048576)}`)}
+        {line('Memory', Number(s.ram), `${memory(Number(s.ram_used_mb))} of ${memory(Number(s.ram_total_mb))}`)}
+        {s.gpu !== undefined && line('Graphics', Number(s.gpu), `${s.gpu}%, ${memory(Number(s.vram_used_mb))}`)}
         {line('Disk', Number(s.disk), `${s.disk_free_gb} GB free`)}
         <div className="row small soft"><span className="grow">Network</span><span>{bytes(Number(s.net_down ?? 0))}/s down, {bytes(Number(s.net_up ?? 0))}/s up</span></div>
-        <div className="row small soft"><span className="grow">JARVIS itself</span><span>{Math.round(Number(s.jarvis_cpu))}% processor, {bytes(Number(s.jarvis_ram_mb) * 1048576)}</span></div>
+        <div className="row small soft"><span className="grow">JARVIS itself</span><span>{Math.round(Number(s.jarvis_cpu))}% processor, {memory(Number(s.jarvis_ram_mb))}</span></div>
       </div>
     </Panel>
   );

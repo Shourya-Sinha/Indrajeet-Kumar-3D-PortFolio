@@ -10,6 +10,7 @@ import pytest
 from jarvis.desktop.apps import locate
 from jarvis.desktop.service import UI_TITLE, fold, parse_keys
 from jarvis.desktop.types import DesktopError, Line, Rect
+from jarvis.security.levels import Level
 from jarvis.security.permissions import Requester
 
 from .fake_desktop import FakeDesktop
@@ -393,7 +394,26 @@ class TestOpening:
         assert locate("notepad", menu)[0] == "Notepad"
         assert locate("Visual Studio", {"Visual Studio 2026": "a"})[0] == "Visual Studio 2026"
         with pytest.raises(DesktopError, match="Google Chrome"):
-            locate("gogle chrome", menu)
+            locate("google crow", menu)
+
+    @pytest.mark.parametrize("heard, title", [("s code", "Visual Studio Code"), ("out look", "Outlook"), ("out's look", "Outlook"), ("sack", "Slack"), ("taskmanager", "Task Manager"), ("gogle chrome", "Google Chrome"), ("note pad", "Notepad")])
+    def test_misheard_and_mistyped_names(self, heard, title):
+        """As Whisper wrote them down."""
+        menu = {t: t for t in ("Visual Studio Code", "Visual Studio 2026", "Outlook", "Slack", "Task Manager", "Google Chrome", "Notepad", "Notepad++", "Steam", "Microsoft Teams", "Word", "Excel", "Uninstall Slack")}
+        assert locate(heard, menu)[0] == title
+
+    def test_a_name_that_fits_two_programs_is_not_guessed(self):
+        with pytest.raises(DesktopError, match="Did you mean"):
+            locate("steams", {"Steam": "s", "Teams": "t"})
+
+    async def test_uninstallers_are_never_started_by_accident(self, app):
+        menu = {"Uninstall Foo Player": "u", "Foo Repair": "r"}
+        for name in ("foo", "foo player", "uninstal foo playr"):
+            with pytest.raises(DesktopError):
+                locate(name, menu)
+        tool = app.tools.get("app_open")
+        for name, level in (("Uninstall Foo Player", Level.ELEVATED), ("Notepad", Level.NORMAL)):
+            assert tool.assess(tool.params(name=name), None).level == level
 
 
 def test_names_and_keys():

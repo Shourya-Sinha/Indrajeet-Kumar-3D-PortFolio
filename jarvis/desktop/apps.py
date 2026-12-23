@@ -19,11 +19,40 @@ from .types import DesktopError
 
 _cache: tuple[float, dict[str, str]] = (0.0, {})
 _EXECUTABLES = re.compile(r"[\w.+-]{1,60}")
+_REMOVERS = re.compile(r"\b(?:un|de)install|\b(?:remove|repair|reset|setup)\b", re.I)
 
 
 @lru_cache(maxsize=1)
 def _known() -> dict[str, list[str]]:
     return json.loads(data_file("apps.json").read_text(encoding="utf-8"))
+
+
+def is_known(name: str) -> bool:
+    return name.strip().lower() in _known()
+
+
+def changes_programs(name: str) -> bool:
+    """Start menu entries that remove or change a program instead of opening it."""
+    return bool(_REMOVERS.search(name))
+
+
+def _plain(name: str) -> str:
+    return re.sub(r"[^\w+]+", "", name.lower())
+
+
+def sounds_like(name: str, menu: dict[str, str]) -> str | None:
+    """The installed program that was surely meant by 'out look', 's code' or 'gogle chrome'. None when two fit."""
+    said, titles = _plain(name), {t.lower(): t for t in menu}
+    if len(said) < 4:
+        return None
+    scores: dict[str, float] = {}
+    for spoken, names in [*_known().items(), *((t, [t]) for t in menu)]:
+        title = next((titles[n.lower()] for n in names if n.lower() in titles), None)
+        if title and not changes_programs(title):
+            scores[title] = max(scores.get(title, 0.0), difflib.SequenceMatcher(None, said, _plain(spoken), autojunk=False).ratio())
+    best = sorted(scores.items(), key=lambda s: -s[1])[:2]
+    clear = best and best[0][1] >= 0.87 and (len(best) == 1 or best[0][1] - best[1][1] >= 0.04)
+    return best[0][0] if clear else None
 
 
 def aliases(name: str) -> list[str]:
@@ -84,9 +113,9 @@ def locate(name: str, menu: dict[str, str]) -> tuple[str, str]:
         path = shutil.which(candidate) if _EXECUTABLES.fullmatch(candidate) and candidate != names[0] else None
         if path := path or _app_path(candidate):
             return candidate, path
-    starts = [k for low, k in lower.items() if low.startswith(names[0]) or names[0] in low.split()]
-    if len(starts) == 1:
-        return starts[0], f"shell:AppsFolder\\{menu[starts[0]]}"
+    starts = [k for low, k in lower.items() if (low.startswith(names[0]) or names[0] in low.split()) and not changes_programs(k)]
+    if meant := starts[0] if len(starts) == 1 else sounds_like(name, menu) if not starts else None:
+        return meant, f"shell:AppsFolder\\{menu[meant]}"
     close = starts[:4] or [lower[c] for c in difflib.get_close_matches(names[0], lower, 3, 0.6)]
     hint = f" Did you mean {', '.join(close)}?" if close else " Check the name in the Start menu."
     raise DesktopError(f"No installed program is called '{name}'.{hint}")

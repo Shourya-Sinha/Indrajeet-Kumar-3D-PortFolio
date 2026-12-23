@@ -324,7 +324,7 @@ class Automation:
         while True:
             try:
                 self.tick()
-                if time.monotonic() - self._last_look >= _FILE_EVERY:
+                if time.monotonic() - self._last_look >= _FILE_EVERY and not self._app.estop.active:  # new files are noticed after the stop
                     self._last_look = time.monotonic()
                     await asyncio.to_thread(self._look_for_files)
             except Exception:
@@ -347,8 +347,16 @@ class Automation:
             self._db.update("workflows", row["id"], next_run_at=following.timestamp() if following else None, **({"enabled": 0} if trigger["kind"] == "once" else {}))
             late = now - row["next_run_at"]
             limit = LATE if trigger["kind"] != "interval" else int(trigger["minutes"]) * 60
-            if late > limit and self.get(row["id"])["reminder"] is False:
-                self._db.insert("workflow_runs", {"id": new_id("wfr"), "workflow_id": row["id"], "trigger": "schedule", "status": "missed", "log": dumps([{"step": 0, "what": "", "ok": False, "text": f"The computer was off or asleep {late / 3600:.1f} hours too long.", "ms": 0}]), "started_at": now, "finished_at": now})
+            stopped, workflow = self._app.estop.active, self.get(row["id"])
+            if workflow["reminder"]:
+                if stopped:  # it only shows the owner's own words, and an alarm must ring whatever else is stopped
+                    args = workflow["steps"][0]["args"]
+                    self._app.notify("Reminder", args["text"], alarm=bool(args.get("alarm")))
+                    self._changed(row["id"])
+                    continue
+            elif stopped or late > limit:
+                why = "The emergency stop was on." if stopped else f"The computer was off or asleep {late / 3600:.1f} hours too long."
+                self._db.insert("workflow_runs", {"id": new_id("wfr"), "workflow_id": row["id"], "trigger": "schedule", "status": "missed", "log": dumps([{"step": 0, "what": "", "ok": False, "text": why, "ms": 0}]), "started_at": now, "finished_at": now})
                 self._changed(row["id"])
                 continue
             self._try(row["id"], "schedule")
