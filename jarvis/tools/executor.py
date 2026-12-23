@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
 
-from ..core.db import dumps, in_every_text, new_id
+from ..core.db import dumps_within, in_every_text, new_id
 from ..security.levels import Assessment, Level, PolicyDenied
 from ..security.permissions import Requester, digest_of
 from ..security.untrusted import warning_signs
@@ -110,7 +110,7 @@ class ToolExecutor:
         shown_args = in_every_text(app.secrets.redact, clean_args) if tool.audit == "full" else {k: f"<{type(v).__name__}, {len(str(v))} characters>" for k, v in clean_args.items()}
         record = {
             "id": call_id, "run_id": who.run_id, "tool": tool_id, "actor": who.actor, "level": int(assessment.level), "status": "waiting",
-            "summary": app.secrets.redact(assessment.summary), "target": app.secrets.redact(assessment.target), "args": dumps(shown_args)[:20000],
+            "summary": app.secrets.redact(assessment.summary), "target": app.secrets.redact(assessment.target), "args": dumps_within(shown_args, 20_000),
             "result": None, "error": None, "approval_id": None, "started_at": started, "duration_ms": None,
         }  # fmt: skip
         app.db.insert("tool_calls", record)

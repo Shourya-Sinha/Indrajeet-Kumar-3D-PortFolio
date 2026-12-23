@@ -117,6 +117,16 @@ def dumps(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str)
 
 
+def dumps_within(value: Any, limit: int) -> str:
+    """JSON of at most `limit` characters. The longest texts in it are cut, so that it can still be read back."""
+    text = dumps(value)
+    for longest in (limit // 2, limit // 8, 300, 40):
+        if len(text) <= limit:
+            return text
+        text = dumps(in_every_text(lambda t, n=longest: t if len(t) <= n else f"{t[:n]}…", value))
+    return text if len(text) <= limit else dumps({"shortened": text[: limit // 3]})
+
+
 def in_every_text(change: Callable[[str], str], value: Any) -> Any:
     """Applies `change` to every text inside nested data, so that the data stays valid JSON."""
     if isinstance(value, dict):

@@ -74,7 +74,7 @@ async def test_english_commands(voice, record_property):
 HINDI = {
     "क्रोम खोलो": "app_open", "वीएस कोड खोलो": "app_open", "नोटपैड खोलो": "app_open", "आवाज़ चालीस प्रतिशत करो": "volume", "वॉल्यूम बढ़ाओ": "volume", "डाउनलोड फ़ोल्डर खोलो": "path_open", "सब कुछ बंद करो": "stop", "सब रोक दो": "stop",
     "टेस्ट चलाओ": "project_test", "पावरशेल में गिट स्टेटस चेक करो": "terminal_run", "सेव बटन पर क्लिक करो": "ui_click", "मेरी स्क्रीन पर क्या है": "screen_look", "स्क्रीनशॉट लो": "screen_capture", "कितने बजे हैं": "clock",
-    "कल दिल्ली में मौसम कैसा रहेगा": "", "मेरे प्रोजेक्ट में बग ढूंढो": "",
+    "कल दिल्ली में मौसम कैसा रहेगा": "weather", "मेरे प्रोजेक्ट में बग ढूंढो": "",
 }  # fmt: skip
 
 
@@ -82,7 +82,7 @@ async def test_hindi_commands(voice, record_property):
     """Small models mishear some of it; this measures how many everyday commands still work."""
     from jarvis.voice.repair import understood
 
-    good, bad = [], []
+    good, bad, exact = [], [], 0
     for name in ("hi_IN-priyamvada-medium", "hi_IN-rohan-medium"):
         voice._app.settings.update({"voice": {"tts": {"voice_hi": name}}})
         for text, tool in HINDI.items():
@@ -91,10 +91,11 @@ async def test_hindi_commands(voice, record_property):
             got = intent.control or (intent.steps[0].tool if intent.steps else "")
             line = f"{text} -> {heard.text} -> {meant if meant != heard.text else '='} [{heard.language}] {got} {intent.steps[0].args if intent.steps else ''} ({heard.ms:.0f} ms)"
             (good if got == tool and heard.text else bad).append(line)
-    record_property("understood", f"{len(good)} of {len(good) + len(bad)}")
+            exact += got == tool and [s.args for s in intent.steps] == [s.args for s in understood(text)[1].steps]
+    record_property("understood", f"{len(good)} of {len(good) + len(bad)}, {exact} of them word for word as typed")
     record_property("not understood", " || ".join(bad))
     record_property("samples", " || ".join(good[:10]))
-    assert len(good) >= len(HINDI) * 2 * 0.6
+    assert len(good) >= len(HINDI) * 2 * 0.6 and exact >= len(HINDI) * 2 * 0.5
     assert not any(" power " in line for line in good + bad)
 
 

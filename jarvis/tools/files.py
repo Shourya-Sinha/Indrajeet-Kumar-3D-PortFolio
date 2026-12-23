@@ -267,7 +267,7 @@ def _assess_write(p: WriteParams, ctx: ToolContext) -> Assessment:
     verb = "Replace" if exists else "Create"
     return Assessment(
         Level.ELEVATED, f"{verb} {path.name}", str(path), _key(path), frozenset({WRITE}),
-        detail={"diff": make_diff(before, p.content, path.name), "overwrites": exists}, ask=_later(path) or ("it replaces an existing file" if exists else ""),
+        detail={"diff": make_diff(before, p.content, path.name, 60_000), "overwrites": exists}, ask=_later(path) or ("it replaces an existing file" if exists else ""),
     )  # fmt: skip
 
 
@@ -313,7 +313,7 @@ def _assess_edit(p: EditParams, ctx: ToolContext) -> Assessment:
     if not path.is_file():
         raise ToolError(f"{path} does not exist.")
     before, after = _edited(p, path)
-    return Assessment(Level.ELEVATED, f"Edit {path.name}", str(path), _key(path), frozenset({WRITE}), detail={"diff": make_diff(before, after, path.name)}, ask=_later(path))
+    return Assessment(Level.ELEVATED, f"Edit {path.name}", str(path), _key(path), frozenset({WRITE}), detail={"diff": make_diff(before, after, path.name, 60_000)}, ask=_later(path))
 
 
 async def file_edit(p: EditParams, ctx: ToolContext) -> ToolResult:

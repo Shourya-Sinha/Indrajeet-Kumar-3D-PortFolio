@@ -33,6 +33,8 @@ def pytest_collection_modifyitems(items):
         "live_services": (os.environ.get("JARVIS_LIVE_SCANNERS") == "1", "needs the internet and JARVIS_LIVE_SCANNERS=1"),
         "live_scanners": (os.environ.get("JARVIS_LIVE_SCANNERS") == "1", "needs the scanners, the internet and JARVIS_LIVE_SCANNERS=1"),
         "live_speech": (bool(os.environ.get("JARVIS_LIVE_SPEECH")), "needs the internet and JARVIS_LIVE_SPEECH=<folder for models>"),
+        "live_ollama": (os.environ.get("JARVIS_LIVE_OLLAMA") == "1", "needs a running Ollama, 8 GB of downloads and JARVIS_LIVE_OLLAMA=1"),
+        "live_stacks": (bool(os.environ.get("JARVIS_LIVE_STACKS")), "needs the internet, the tools of each language and JARVIS_LIVE_STACKS=1, or =some for those that are there"),
         "speech_models": (bool(os.environ.get("JARVIS_SPEECH_MODELS")), "needs JARVIS_SPEECH_MODELS=<folder with models>"),
     }
     for item in items:

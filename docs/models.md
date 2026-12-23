@@ -21,7 +21,7 @@ Set it up in the installer, or by hand:
 
 Without a graphics card a local model answers slowly, because all of its work is done by the processor. JARVIS loads one local model at a time and unloads it after 10 minutes without use. It does not load one when too little memory would stay free.
 
-Ollama also offers models that run on **its own servers**; their names end in `-cloud` or `:cloud`. JARVIS asks Ollama about that and treats them as cloud models, with the same rules for private data.
+Ollama also offers models that run on **its own servers**; their names end in `-cloud` or `:cloud`. JARVIS asks Ollama about that and treats them as cloud models, with the same rules for private data. To switch them off in Ollama itself, set the environment variable `OLLAMA_NO_CLOUD` to `1` and restart it.
 
 ## Changing the model
 

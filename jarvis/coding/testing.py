@@ -120,9 +120,10 @@ def _dotnet(text: str, _folder: Path) -> Counts | None:
 
 
 def _ctest(text: str, _folder: Path) -> Counts | None:
-    if not (m := re.search(r"(\d+) tests? failed out of (\d+)", text)):
-        return None
-    return Counts(int(m[2]) - int(m[1]), int(m[1]), 0, re.findall(r"^\s+\d+ - (\S+) \(", text, re.M))
+    if not (m := re.search(r"tests passed(?:, (\d+) tests? failed)? out of (\d+)", text)):
+        return Counts() if "No tests were found" in text else None
+    failed = int(m[1] or 0)
+    return Counts(int(m[2]) - failed, failed, 0, re.findall(r"^\s+\d+ - (\S+) \(", text, re.M))
 
 
 def _phpunit(text: str, _folder: Path) -> Counts | None:

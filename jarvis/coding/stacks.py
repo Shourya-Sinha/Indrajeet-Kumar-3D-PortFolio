@@ -16,6 +16,7 @@ from ..security.paths import walk
 from ..tools.files import SKIP_DIRS
 
 WINDOWS = sys.platform == "win32"
+THEN = "&&"  # between the steps of one command; the next one runs only when the one before succeeded
 
 NODE = {
     "@nestjs/core": "NestJS", "next": "Next.js", "nuxt": "Nuxt", "@remix-run/react": "Remix", "@react-router/dev": "React Router", "@angular/core": "Angular", "expo": "Expo",
@@ -211,9 +212,10 @@ def c_unit(folder: Path, name: str) -> Unit:
     cpp = bool(re.search(r"\bCXX\b", text)) or any(folder.glob("**/*.cpp")) if cmake.exists() else any(folder.glob("*.cpp")) or any(folder.glob("src/*.cpp"))
     unit = Unit(name, "C++" if cpp else "C", "cmake" if cmake.exists() else "make", manifest=cmake.name if cmake.exists() else make.name)
     if cmake.exists():
-        unit.build = ["cmake", "--build", "build"]
+        unit.build = ["cmake", "-S", ".", "-B", "build", THEN, "cmake", "--build", "build", "--config", "Debug"]
         if "enable_testing" in text or "add_test" in text or "include(CTest)" in text:
-            unit.test, unit.parser = ["ctest", "--test-dir", "build", "--output-on-failure"], "ctest"
+            # ctest does not build. Alone it would test the program from before the change.
+            unit.test, unit.parser = [*unit.build, THEN, "ctest", "--test-dir", "build", "-C", "Debug", "--output-on-failure"], "ctest"
     else:
         targets = set(re.findall(r"^([\w-]+)\s*:", _read(make), re.M))
         unit.build = ["make"]

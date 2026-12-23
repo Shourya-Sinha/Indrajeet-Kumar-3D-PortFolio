@@ -8,6 +8,7 @@ import os
 import re
 import time
 from collections.abc import Callable
+from itertools import groupby
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -17,7 +18,7 @@ from ..security.paths import is_within
 from ..tools.base import ToolError
 from . import git as g
 from .index import CodeIndex
-from .stacks import detect
+from .stacks import THEN, detect
 from .testing import Counts, describe, essence, judge, runnable
 
 if TYPE_CHECKING:
@@ -235,20 +236,27 @@ class ProjectService:
     async def run_task(self, project: dict[str, Any], unit: dict[str, Any], task: str, *, only: str = "", timeout: float = 900, run_id: str | None = None, on_output: Callable[[str], None] | None = None) -> dict[str, Any]:
         root = Path(project["path"])
         folder = root / unit["folder"]
-        argv = runnable([*unit[task], *narrow(unit, only)])
-        if argv is None:
-            raise ToolError(f"{unit[task][0]} is not installed or not on the PATH.")
+        words = [*unit[task], *(narrow(unit, only) if task == "test" else [])]
+        steps = [list(step) for is_then, step in groupby(words, THEN.__eq__) if not is_then]
+        for step in steps:
+            if runnable(step) is None:
+                raise ToolError(f"{step[0]} is not installed or not on the PATH.")
         env = clean_env(self._app.settings.current.terminal.keep_env, {"CI": "1", "FORCE_COLOR": "0", "GIT_TERMINAL_PROMPT": "0"})
-        started = time.time()
-        result = await self._app.processes.run(argv, cwd=str(folder), timeout=timeout, env=env, on_output=on_output, limit=400_000)
-        output = self._app.secrets.redact(result.output)
+        started, text = time.time(), ""
+        for step in steps:
+            left = max(1.0, timeout - (time.time() - started))
+            result = await self._app.processes.run(runnable(step) or step, cwd=str(folder), timeout=left, env=env, on_output=on_output, limit=400_000)
+            text += result.output
+            if result.exit_code != 0:
+                break
+        output, took = self._app.secrets.redact(text), (time.time() - started) * 1000
         if task == "test":
             status, counts = await asyncio.to_thread(judge, unit["parser"], result.exit_code, result.timed_out, output, folder)
         else:
             status, counts = ("timeout" if result.timed_out else "passed" if result.exit_code == 0 else "failed"), Counts()
         row = {
-            "id": new_id("tst"), "project_id": project["id"], "run_id": run_id, "command": " ".join(unit[task] + narrow(unit, only)), "status": status, "passed": counts.passed, "failed": counts.failed,
-            "skipped": counts.skipped, "exit_code": result.exit_code, "output": output[-60_000:], "started_at": started, "duration_ms": result.duration_ms,
+            "id": new_id("tst"), "project_id": project["id"], "run_id": run_id, "command": " ".join(words), "status": status, "passed": counts.passed, "failed": counts.failed,
+            "skipped": counts.skipped, "exit_code": result.exit_code, "output": output[-60_000:], "started_at": started, "duration_ms": took,
         }  # fmt: skip
         self._db.insert("test_runs", row)
         if task == "test":

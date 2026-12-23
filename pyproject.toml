@@ -70,6 +70,8 @@ markers = [
   "speech_models: needs real speech model files (set JARVIS_SPEECH_MODELS)",
   "live_services: asks the real weather, search and speed services (set JARVIS_LIVE_SCANNERS=1)",
   "live_scanners: runs the real security scanners (set JARVIS_LIVE_SCANNERS=1; missing ones fail)",
+  "live_ollama: downloads and asks the real local model (set JARVIS_LIVE_OLLAMA=1)",
+  "live_stacks: runs small projects with the real tools of each language (set JARVIS_LIVE_STACKS)",
   "live_speech: downloads and uses the real speech models (set JARVIS_LIVE_SPEECH to a folder)",
   "browser: needs a Chromium-family browser",
   "docker: needs a running Docker engine",

@@ -140,6 +140,13 @@ class TestEventsAndAudit:
         core.db.execute("DELETE FROM audit WHERE id=1")
         assert not core.audit.verify()["ok"]
 
+    def test_very_long_details_can_still_be_read(self, core):
+        for detail in ({"text": 'say "hello" ' * 3000, "count": 7}, {"list": ["x" * 90] * 400}, {"deep": {"a": ["y\\" * 5000, True]}}):
+            core.audit.log("tool", "long", **detail)
+            row = core.audit.search(limit=1)[0]
+            assert row["detail"] and len(json.dumps(row["detail"])) < 9000
+        assert core.audit.search(limit=3)[2]["detail"]["count"] == 7
+
     def test_pruning_keeps_the_chain_valid(self, core):
         for _ in range(3):
             core.audit.log("tool", "old")

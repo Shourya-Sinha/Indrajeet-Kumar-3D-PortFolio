@@ -200,6 +200,19 @@ class TestHistory:
         checked = await use(app, "code_scan", finding=finding["id"])
         assert checked.data["status"] == "fixed" and "is fixed" in checked.summary
 
+    async def test_checking_one_finding_again_in_a_subfolder(self, app, site):
+        inner = site / "src" / "api"
+        inner.mkdir(parents=True)
+        (inner / "users.py").write_text((site / "app.py").read_text())
+        await use(app, "code_scan", kinds=["code"])
+        rows = [f for f in app.security.findings(limit=100) if f["file"] == "src/api/users.py"]
+        for finding in rows:
+            assert "still there" in (await use(app, "code_scan", finding=finding["id"])).summary
+        (inner / "users.py").write_text("x = 1\n")
+        for finding in rows:
+            assert (await use(app, "code_scan", finding=finding["id"])).data["status"] == "fixed"
+        assert rows and all(f["status"] != "fixed" for f in app.security.findings(limit=100) if f["file"] == "app.py")
+
     async def test_the_same_problem_keeps_its_history_when_lines_move(self, app, site):
         await use(app, "code_scan", kinds=["code"])
         before = next(f for f in app.security.findings() if f["file"] == "app.py")

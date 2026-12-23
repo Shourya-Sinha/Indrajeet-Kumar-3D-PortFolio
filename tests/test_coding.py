@@ -154,7 +154,7 @@ class TestReadingTestOutput:
             ("dart", 0, "00:00 +0: loading x\n00:01 +3 ~1: All tests passed!", "passed", (3, 0, 1)),
             ("dart", 1, "00:01 +2 -1: Some tests failed.", "failed", (2, 1, 0)),
             ("dotnet", 1, "Failed!  - Failed:     1, Passed:     4, Skipped:     0, Total:     5", "failed", (4, 1, 0)),
-            ("ctest", 8, "50% tests passed, 1 tests failed out of 2\n\t  2 - math (Failed)", "failed", (1, 1, 0)),
+            ("ctest", 8, "50% tests passed, 1 tests failed out of 2\n\t  2 - math (Failed)", "failed", (1, 1, 0)), ("ctest", 0, "100% tests passed, 0 tests failed out of 2", "passed", (2, 0, 0)), ("ctest", 0, "100% tests passed out of 2", "passed", (2, 0, 0)), ("ctest", 0, "No tests were found!!!", "no_tests", (0, 0, 0)),
             ("phpunit", 0, "OK (7 tests, 9 assertions)", "passed", (7, 0, 0)),
             ("node", 0, "all good, trust me", "unclear", (0, 0, 0)),
         ],

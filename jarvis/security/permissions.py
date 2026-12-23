@@ -11,7 +11,7 @@ from typing import Any, Literal
 
 from ..config.settings import Settings
 from ..core.audit import AuditLog
-from ..core.db import Database, dumps, in_every_text, new_id
+from ..core.db import Database, dumps_within, in_every_text, new_id
 from ..core.estop import EmergencyStop
 from ..core.events import EventBus
 from .levels import EGRESS, EXEC, INPUT, LEVEL_NAMES, WRITE, Assessment, Level
@@ -221,7 +221,7 @@ class PermissionEngine:
             {
                 # The card shows the exact action. What stays in the records has its credentials masked.
                 "id": approval.id, "run_id": approval.run_id, "call_id": call_id, "tool": tool, "level": int(a.level), "summary": self._redact(a.summary),
-                "target": self._redact(a.target), "reason": reason, "detail": dumps(in_every_text(self._redact, a.detail))[:20000], "digest": digest, "status": "pending",
+                "target": self._redact(a.target), "reason": reason, "detail": dumps_within(in_every_text(self._redact, a.detail), 20_000), "digest": digest, "status": "pending",
                 "scope": "", "requested_at": at, "decided_at": None,
             },
         )  # fmt: skip
