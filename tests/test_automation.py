@@ -304,6 +304,7 @@ class TestSchedule:
         app.automation.start(slow["id"])
         app.db.execute("PRAGMA wal_checkpoint(FULL)")
         second = Jarvis(tmp_path / "jarvis-home", detect_hardware=False)
+        second.db.nothing_runs()  # what start() does first
         try:
             assert {w["name"] for w in second.automation.list()} == {"Keep", "Slow"} and second.automation.runs()[0]["status"] == "interrupted"
         finally:

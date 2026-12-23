@@ -12,6 +12,7 @@ from typing import Any
 
 from ..core.db import Database
 from ..memory.store import words
+from ..security.paths import walk
 from ..security.repos import git_files
 from ..tools.extract import decode, is_binary
 from ..tools.files import SKIP_DIRS
@@ -114,7 +115,7 @@ def list_files(root: Path) -> list[str]:
     if names is not None:
         return [n for n in dict.fromkeys(names) if not any(part.lower() in SKIP_DIRS for part in n.split("/")[:-1])]
     out = []
-    for base, dirs, files in os.walk(root):
+    for base, dirs, files in walk(root):
         dirs[:] = sorted(d for d in dirs if d.lower() not in SKIP_DIRS and (not d.startswith(".") or d == ".github"))
         out += [Path(base, f).relative_to(root).as_posix() for f in sorted(files)]
         if len(out) > MAX_FILES * 3:

@@ -5,8 +5,9 @@ from __future__ import annotations
 import re
 import secrets
 
-# Characters that can hide text from the owner while a model still reads it.
-_INVISIBLE = re.compile("[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\U000e0000-\U000e007f]")
+# Characters that can hide text from the owner while a model still reads it. The two joiners (200c, 200d) belong to
+# Hindi words and to emoji, so they only count where nothing is there to be joined.
+_INVISIBLE = re.compile("[\u200b\u200e\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff\U000e0000-\U000e01ef]|(?<![^\x00-\x7f\u200c\u200d])[\u200c\u200d]+|[\ufe00-\ufe0f]{2,}")
 
 _SIGNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(p, re.I), label)
@@ -25,10 +26,15 @@ def clean(text: str) -> str:
     return _INVISIBLE.sub("", text)
 
 
+def reveal(text: str) -> str:
+    """Shows invisible characters, so what the owner reads is what will happen."""
+    return _INVISIBLE.sub(lambda m: "".join(f"[U+{ord(c):04X}]" for c in m[0]), text)
+
+
 def warning_signs(text: str) -> list[str]:
     """Heuristics for the owner's attention. Safety never depends on them catching everything."""
     found = [label for pattern, label in _SIGNS if pattern.search(text)]
-    if len(_INVISIBLE.findall(text)) > 3:
+    if sum(map(len, _INVISIBLE.findall(text))) > 3:
         found.append("contains invisible characters")
     return found
 

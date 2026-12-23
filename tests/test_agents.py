@@ -180,11 +180,19 @@ class TestStopping:
         assert event.data["status"] == "cancelled" and run.id not in app.orchestrator.runs and row(app, run.id)["status"] == "cancelled"
 
     async def test_interrupted_runs_are_marked_after_a_restart(self, app):
-        from jarvis.agents.orchestrator import Orchestrator
-
         app.db.insert("runs", {"id": "old", "status": "running", "created_at": 1})
-        Orchestrator(app)
-        assert row(app, "old")["status"] == "interrupted"
+        app.db.insert("tool_calls", {"id": "c", "run_id": "old", "status": "waiting"})
+        app.db.insert("approvals", {"id": "a", "run_id": "old", "status": "pending"})
+        app.db.nothing_runs()
+        assert row(app, "old")["status"] == "interrupted" and app.db.scalar("SELECT status FROM tool_calls") == "cancelled" and app.db.scalar("SELECT status FROM approvals") == "expired"
+
+    async def test_looking_at_the_installation_leaves_a_running_jarvis_alone(self, app, tmp_path):
+        """`jarvis doctor` opens the same data while JARVIS works."""
+        from jarvis.runtime import Jarvis
+
+        app.db.insert("runs", {"id": "now", "status": "running", "created_at": 1})
+        Jarvis(tmp_path / "jarvis-home", detect_hardware=False).db.close()
+        assert row(app, "now")["status"] == "running"
 
 
 class TestSafety:

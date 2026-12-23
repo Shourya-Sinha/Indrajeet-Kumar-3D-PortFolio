@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ..core.db import new_id
+from ..research.page import read_html
 from ..tools.base import ToolError
 from ..tools.extract import DOCUMENT_TYPES, TEXT_TYPES, extract_text
 from ..tools.files import SKIP_DIRS
@@ -83,7 +84,8 @@ class DocumentIndex:
             if old and old["mtime"] == stat.st_mtime and old["size"] == stat.st_size:
                 continue
             try:
-                parts = chunks(extract_text(path, limit))
+                text = extract_text(path, limit)
+                parts = chunks(read_html(text, "").text if path.suffix.lower() in (".html", ".htm") else text)
             except (ToolError, OSError, ValueError):
                 skipped += 1
                 continue

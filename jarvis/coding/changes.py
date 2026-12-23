@@ -125,8 +125,6 @@ class ChangeService:
             name = path.relative_to(root).as_posix()
             if any(o["path"] == name for o in out):
                 raise ToolError(f"{name} is listed twice. Put all edits of a file into one entry.")
-            if ".git" in path.relative_to(root).parts:
-                raise ToolError("Files inside .git are never changed this way.")
             before = read_source(path)
             if item.get("delete"):
                 if before is None:

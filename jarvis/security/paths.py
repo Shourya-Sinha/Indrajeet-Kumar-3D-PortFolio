@@ -5,7 +5,8 @@ from __future__ import annotations
 import fnmatch
 import os
 import re
-from collections.abc import Callable
+import stat
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 from ..config.settings import Settings
@@ -34,6 +35,32 @@ def is_network_path(raw: str) -> bool:
     return text.startswith("\\\\")
 
 
+def walk(top: Path | str) -> Iterator[tuple[str, list[str], list[str]]]:
+    """os.walk that stays below `top`. It never follows links to folders, and not Windows junctions either, which Python 3.11 would."""
+    for base, folders, files in os.walk(top):
+        folders[:] = [f for f in folders if not is_link(os.path.join(base, f))]
+        yield base, folders, files
+
+
+def is_link(path: Path | str) -> bool:
+    """A symbolic link or a Windows junction: something that leads to another place."""
+    try:
+        found = os.lstat(path)
+    except OSError:
+        return False
+    return stat.S_ISLNK(found.st_mode) or getattr(found, "st_reparse_tag", 0) == getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", -1)
+
+
+# What lies here runs by itself later: at the next sign-in, or whenever a terminal opens.
+_STARTS_BY_ITSELF = re.compile(
+    r"/start menu/programs/startup/|/\.config/autostart/|/\.config/systemd/user/|/(?:windows)?powershell/[^/]*profile\.ps1$|/\.(?:bashrc|bash_profile|bash_login|profile|zshrc|zprofile|zshenv|xprofile|xinitrc)$", re.I
+)
+
+
+def starts_by_itself(path: Path | str) -> bool:
+    return bool(_STARTS_BY_ITSELF.search(str(path).replace("\\", "/")))
+
+
 class PathPolicy:
     def __init__(self, settings: Callable[[], Settings], protected: Path) -> None:
         self._settings = settings
@@ -56,10 +83,13 @@ class PathPolicy:
     def is_sensitive(self, path: str) -> bool:
         """Matches the owner's protected patterns against a path, without touching the disk."""
         parts = [p.rstrip(". ") or p for p in re.split(r"[\\/]+", path.lower().strip("\"'")) if p]  # Windows ignores dots and spaces at the end of a name
-        for pattern in self._settings().files.deny_patterns:
-            wanted = [p for p in pattern.lower().split("/") if p]
-            for start in range(0, len(parts) - len(wanted) + 1):
-                if all(fnmatch.fnmatchcase(parts[start + i], w) for i, w in enumerate(wanted)):
+        patterns = self._settings().files.deny_patterns
+        # "!name" opens a file with this name again, but not when a pattern covers the folder it lies in.
+        opened = len(parts) - 1 if parts and any(fnmatch.fnmatchcase(parts[-1], p[1:].lower()) for p in patterns if p.startswith("!")) else -1
+        for pattern in patterns:
+            wanted = [p for p in pattern.lower().split("/") if p and not pattern.startswith("!")]
+            for start in range(0, len(parts) - len(wanted) + 1) if wanted else ():
+                if (len(wanted) > 1 or start != opened) and all(fnmatch.fnmatchcase(parts[start + i], w) for i, w in enumerate(wanted)):
                     return True
         return False
 
@@ -106,6 +136,8 @@ class PathPolicy:
             raise PolicyDenied(f"{path} is in a folder authorized for reading only.")
         if self.is_sensitive(str(path)):
             raise PolicyDenied(f"{path.name} matches a protected pattern (credentials and keys are never opened).")
+        if mode == "write" and any(part.lower() == ".git" for part in path.parts):
+            raise PolicyDenied("Files inside .git are never changed directly, because Git runs programs that are named there.")
         return path
 
     def allowed(self, raw: str, mode: str = "read", base: Path | None = None) -> bool:

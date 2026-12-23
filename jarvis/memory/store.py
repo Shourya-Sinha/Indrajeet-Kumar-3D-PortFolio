@@ -267,6 +267,8 @@ class MemoryStore:
                 conn.execute("DELETE FROM conversations WHERE updated_at<?", (cutoff,))
                 conn.execute("DELETE FROM runs WHERE created_at<?", (cutoff,))
                 conn.execute("DELETE FROM tool_calls WHERE started_at<?", (cutoff,))
+            if settings.audit_days:
+                conn.execute("DELETE FROM approvals WHERE requested_at<?", (now - settings.audit_days * 86400,))
         self._app.audit.prune(settings.audit_days)
         self._app.metrics.prune(settings.metrics_days)
 

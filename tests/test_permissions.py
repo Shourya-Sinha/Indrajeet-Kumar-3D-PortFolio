@@ -107,6 +107,7 @@ class TestApprovals:
         assert decide(core, "t", a(Level.ELEVATED, grant_key="folder:b")).action == "ask"
         assert decide(core, "t", a(Level.ELEVATED, grant_key="folder:a"), Requester("agent:x", run_id="other")).action == "ask"
         assert decide(core, "t", a(Level.CRITICAL, grant_key="folder:a")).action == "ask"
+        assert decide(core, "t", a(Level.NORMAL, grant_key="folder:a", ask="'Delete' may not be reversible")).action == "ask"  # it was not given for that
         core.permissions.revoke_all()
         assert decide(core, "t", a(Level.ELEVATED, grant_key="folder:a")).action == "ask"
 

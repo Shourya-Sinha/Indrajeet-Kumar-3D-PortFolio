@@ -257,15 +257,160 @@ class TestTyping:
 
     async def test_typing_into_a_terminal_follows_the_rules_for_commands(self, app, screen, approve):
         screen.window("Windows PowerShell", "WindowsTerminal.exe")
-        assert (await use(app, "type_text", text="echo hello", submit=True)).ok
         blocked = await use(app, "type_text", text="Set-MpPreference -DisableRealtimeMonitoring $true", submit=True)
         assert not blocked.ok and "never runs it" in blocked.summary
         approve(False)
         assert not (await use(app, "type_text", text="Remove-Item notes.txt", submit=True)).ok
         assert app.db.one("SELECT level FROM approvals")["level"] == 4
-        assert not (await use(app, "press_keys", keys="enter")).ok  # would run whatever is typed there
-        assert not (await use(app, "type_text", text="git status", submit=True)).ok  # nobody knows which folder the window is in
-        assert screen.typed == "echo hello"
+        for harmless in ("echo hello", "git status"):  # nobody knows what already stands there, or in which folder and on which computer it runs
+            for text, submit in ((harmless, True), (f"{harmless}\n", False), (f"{harmless}\r", False)):
+                assert not (await use(app, "type_text", text=text, submit=submit)).ok
+        assert not screen.log
+
+    @pytest.mark.parametrize(("title", "process", "extra"), [("Windows PowerShell", "powershell.exe", {}), ("backup", "backup.exe", {"console": True}), ("me@server: ~", "putty.exe", {}), ("Run", "explorer.exe", {}), ("Search", "SearchHost.exe", {})])
+    async def test_wherever_a_line_can_run_the_owner_sees_all_of_it(self, app, screen, approve, title, process, extra):
+        """Two calls would otherwise run a line that nobody ever saw as a whole."""
+        screen.window(title, process, **extra)
+        assert (await use(app, "type_text", text="del C:\\Users & rem ")).ok
+        approve(False)
+        assert not (await use(app, "type_text", text="hello", submit=True)).ok and not (await use(app, "press_keys", keys="enter")).ok
+        asked = app.db.query("SELECT summary, target, detail FROM approvals")
+        assert len(asked) == 2 and all("del C:\\Users & rem " in a["target"] for a in asked) and "rem hello" in asked[0]["summary"]
+        assert screen.typed == "del C:\\Users & rem " and ("key", "enter") not in screen.log
+
+    async def test_a_line_that_was_sent_or_cleared_is_forgotten(self, app, screen, approve):
+        window = screen.window("cmd", "cmd.exe")
+        await use(app, "type_text", text="one")
+        await use(app, "press_keys", keys="escape")
+        assert app.desktop.unsent(window) == ""
+        await use(app, "type_text", text="two")
+        approve()
+        assert (await use(app, "type_text", text=" three\nfour")).ok and app.desktop.unsent(window) == "four"
+        assert (await use(app, "press_keys", keys="enter")).ok and app.desktop.unsent(window) == ""
+
+    async def test_keys_and_clicks_that_paste_ask_in_a_terminal(self, app, screen, approve):
+        window = screen.window("Command Prompt", "cmd.exe")
+        screen.add(window, "document", "Text area", 200, 200, 300, 300)
+        for keys in ("up", "ctrl+c", "tab"):
+            assert (await use(app, "press_keys", keys=keys)).ok, keys
+        assert (await use(app, "ui_click", name="Text area")).ok
+        approve(False)
+        for keys in ("ctrl+v", "shift+insert", "ctrl+shift+v", "ctrl+m", "ctrl+j", "enter"):
+            assert not (await use(app, "press_keys", keys=keys)).ok, keys
+        assert not (await use(app, "ui_click", name="Text area", kind="right")).ok
+        await use(app, "screen_read")
+        assert not (await use(app, "mouse", action="right", x=250, y=250)).ok
+        assert app.db.scalar("SELECT count(*) FROM approvals WHERE level=3") == 8 and screen.clicks == 1
+
+    async def test_a_terminal_that_shows_only_once_the_window_is_in_front(self, app, screen, approve):
+        """The terminal inside an editor. Which part of it has the cursor is not known while it is behind."""
+        editor = screen.window("main.py - Visual Studio Code", "Code.exe")
+        terminal = screen.add(editor, "text field", "Terminal 1, pwsh", 200, 600)
+        notepad(screen)
+        focus = screen.focus
+        screen.focus = lambda handle: (setattr(screen, "focus_on", terminal), focus(handle))[1] if handle == editor.handle else focus(handle)
+        first = await use(app, "type_text", text="git push --force", submit=True, window="Code")
+        assert not first.ok and "asks first" in first.summary and not screen.typed
+        approve(False)
+        assert not (await use(app, "type_text", text="git push --force", submit=True, window="Code")).ok
+        assert app.db.scalar("SELECT count(*) FROM approvals") == 1 and not screen.typed
+
+    async def test_the_named_field_is_used_however_long_the_answer_takes(self, app, screen, monkeypatch):
+        window, field = notepad(screen)
+        other = screen.add(window, "text field", "File name", 300, 600)
+        monkeypatch.setattr("jarvis.tools.desktop._take", lambda ctx: None)
+        assert (await use(app, "type_text", text="report", into="File name")).ok and other.value == "report" and not field.value
+
+    async def test_control_characters_are_not_text(self, app, screen):
+        notepad(screen)
+        assert "control characters" in (await use(app, "type_text", text="a\x03b")).summary and not screen.typed
+
+
+class TestExplorer:
+    async def test_the_address_bar_runs_commands_and_the_search_box_does_not(self, app, screen, approve):
+        window = screen.window("Downloads", "explorer.exe")
+        screen.add(window, "text field", "Search Downloads", 700, 110)
+        screen.add(window, "text field", "Address", 200, 110)
+        assert (await use(app, "type_text", text="invoice", into="Search Downloads", submit=True)).ok
+        approve(False)
+        assert not (await use(app, "type_text", text="cmd /c echo 1", into="Address", submit=True)).ok
+
+    async def test_opening_something_unknown_asks(self, app, screen, approve):
+        window = screen.window("Downloads", "explorer.exe")
+        for number, name in enumerate(("report.pdf", "setup.exe", "invoice.pdf.lnk", "Holiday")):
+            screen.add(window, "list item", name, 200, 200 + number * 30)
+        assert (await use(app, "ui_click", name="report.pdf", kind="double")).ok and screen.clicks == 2
+        assert (await use(app, "ui_click", name="setup.exe")).ok  # only selects it
+        approve(False)
+        for name in ("setup.exe", "invoice.pdf.lnk", "Holiday"):
+            assert not (await use(app, "ui_click", name=name, kind="double")).ok, name
+        for keys in ("enter", "delete", "ctrl+v"):
+            assert not (await use(app, "press_keys", keys=keys)).ok, keys
+        assert screen.clicks == 3
+
+    async def test_a_click_that_runs_what_was_typed(self, app, screen, approve):
+        start = screen.window("Search", "SearchHost.exe")
+        screen.add(start, "list item", "cmd /c del notes, Run command", 200, 200, 300)
+        approve(False)
+        await use(app, "type_text", text="cmd /c del notes")
+        assert not (await use(app, "ui_click", name="cmd /c del notes, Run command")).ok
+        assert "cmd /c del notes" in app.db.scalar("SELECT reason FROM approvals")
+        run = screen.window("Run", "explorer.exe")
+        screen.add(run, "button", "OK", 300, 300)
+        assert not (await use(app, "ui_click", name="OK")).ok and screen.clicks == 0
+
+
+class TestDragging:
+    async def test_dropping_into_another_program_asks(self, app, screen, approve):
+        chat = screen.window("Chat", "chat.exe", Rect(0, 0, 200, 800))
+        files = screen.window("Files", "files.exe", Rect(300, 100, 900, 700))
+        screen.add(files, "list item", "contract.pdf", 400, 200)
+        await use(app, "screen_read")
+        approve(False)
+        refused = await use(app, "mouse", action="drag", x=410, y=210, to_x=100, to_y=400)
+        assert not refused.ok and "chat.exe" in app.db.scalar("SELECT reason FROM approvals") and not screen.log
+        assert chat.pid != files.pid
+
+    @pytest.mark.parametrize(("title", "process"), [(f"{UI_TITLE} - Edge", "msedge.exe"), ("Vault", "keepass.exe")])
+    async def test_never_into_a_closed_program(self, app, screen, title, process):
+        screen.window(title, process, Rect(0, 0, 200, 800))
+        files = screen.window("Files", "files.exe", Rect(300, 100, 900, 700))
+        screen.add(files, "list item", "contract.pdf", 400, 200)
+        await use(app, "screen_read")
+        assert not (await use(app, "mouse", action="drag", x=410, y=210, to_x=100, to_y=400)).ok and not screen.log
+
+    async def test_a_window_that_appears_at_the_end(self, app, screen):
+        files = screen.window("Files", "files.exe", Rect(300, 100, 900, 700))
+        screen.window("Chat", "chat.exe", Rect(910, 100, 1000, 700))
+        with pytest.raises(DesktopError, match="in front of that spot"):
+            await app.desktop.run(app.desktop.drag, files, (410, 210), (950, 400))
+        assert screen.clicks == 0
+
+
+class TestPictures:
+    async def test_only_what_is_visible_of_a_closed_program_is_black(self, app, screen):
+        screen.window("Vault", "keepass.exe", Rect(200, 200, 600, 600))
+        screen.window("Letter", "word.exe", Rect(400, 200, 800, 600))
+        image, _ = await app.desktop.run(app.desktop.capture, "", True)
+        assert image.getpixel((300, 300)) == (0, 0, 0) and image.getpixel((500, 300)) != (0, 0, 0)
+        screen.stack[0].solid = False  # what is behind may show through
+        image, _ = await app.desktop.run(app.desktop.capture, "", True)
+        assert image.getpixel((500, 300)) == (0, 0, 0)
+
+    async def test_recognized_text_never_comes_from_a_closed_program(self, app, screen, monkeypatch):
+        """Its window can lie in front of the one that is read."""
+        screen.window("Old program", "old.exe", Rect(100, 100, 900, 700))
+        screen.window("Vault", "keepass.exe", Rect(200, 200, 600, 600))
+        looked = []
+        monkeypatch.setattr(screen, "ocr", lambda image: looked.append(image) or [])
+        await use(app, "screen_read", window="Old program", recognize="always")
+        assert looked[0].getpixel((200, 200)) == (0, 0, 0) and looked[0].getpixel((700, 500)) != (0, 0, 0)
+
+    async def test_a_window_that_is_partly_off_the_screen(self, app, screen):
+        window = screen.window("Old program", "old.exe", Rect(-50, -20, 600, 500))
+        screen.painted[window.handle] = [Line([("Export", Rect(100, 200, 160, 220))])]
+        done = await use(app, "ui_click", name="Export")
+        assert done.ok and screen.pos == (130, 210)
 
 
 class TestAfterOutsideContent:

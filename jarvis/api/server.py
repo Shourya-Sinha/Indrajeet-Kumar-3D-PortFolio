@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -91,7 +92,7 @@ def create_app(jarvis: Jarvis, *, manage: bool = True, host: str = "127.0.0.1", 
                     return JSONResponse({"error": "Pair this browser first."}, 401)
                 request.state.token = token
         response = await call_next(request)
-        _headers(response, jarvis, path)
+        _headers(response, jarvis, path, header)
         return response
 
     @api.exception_handler(ToolError)
@@ -133,8 +134,9 @@ def create_app(jarvis: Jarvis, *, manage: bool = True, host: str = "127.0.0.1", 
     async def page(path: str) -> Response:
         if path.startswith("api/"):
             return JSONResponse({"error": "There is no such address."}, 404)
-        file = (WEB / path).resolve()
-        if path and file.is_file() and file.is_relative_to(WEB.resolve()):
+        # Judged by the name alone, before the disk is touched: any website can make the browser ask for this address, and
+        # on Windows merely looking at \\server\share signs in to that server.
+        if all(re.fullmatch(r"\w[\w.-]*", part, re.A) for part in path.split("/")) and (file := WEB / path).is_file():
             return FileResponse(file)
         index = WEB / "index.html"
         return FileResponse(index) if index.is_file() else HTMLResponse(NOT_BUILT)
@@ -142,11 +144,12 @@ def create_app(jarvis: Jarvis, *, manage: bool = True, host: str = "127.0.0.1", 
     return api
 
 
-def _headers(response: Response, jarvis: Jarvis, path: str) -> None:
+def _headers(response: Response, jarvis: Jarvis, path: str, host: str) -> None:
     server = jarvis.settings.current.server
+    live = f"ws://{host} wss://{host}" if re.fullmatch(r"[\w.\[\]:-]+", host) else ""  # not every browser counts them as 'self'
     frames = "frame-ancestors *" if server.allow_embedding else "frame-ancestors 'none'"
     response.headers["Content-Security-Policy"] = (
-        "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' ws: wss:; media-src 'self' blob:; worker-src 'self' blob:; "
+        f"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' {live}; media-src 'self' blob:; worker-src 'self' blob:; "
         f"manifest-src 'self'; base-uri 'none'; form-action 'none'; {frames}"
     )
     if not server.allow_embedding:
@@ -181,7 +184,7 @@ class Live:
         except (TimeoutError, ValueError, WebSocketDisconnect, KeyError):
             await self._close(4400)
             return
-        if hello.get("type") != "auth" or self._sessions.check(str(hello.get("token", ""))) is None:
+        if not isinstance(hello, dict) or hello.get("type") != "auth" or self._sessions.check(token := str(hello.get("token", ""))) is None:
             await self._close(4401)
             return
         events = self._app.bus.subscribe()
@@ -189,9 +192,11 @@ class Live:
         self._put({"type": "ready", "seq": self._app.bus.last_seq, "complete": missed is not None, "ts": time.time()})
         for event in missed or []:
             self._put(event.as_dict())
-        jobs = [asyncio.create_task(self._send()), asyncio.create_task(self._forward(events)), asyncio.create_task(self._receive())]
+        jobs = [asyncio.create_task(self._send()), asyncio.create_task(self._forward(events)), asyncio.create_task(self._receive()), asyncio.create_task(self._sessions.until_ended(token))]
+        code = 1000
         try:
             await asyncio.wait(jobs, return_when=asyncio.FIRST_COMPLETED)
+            code = 4401 if jobs[-1].done() else 1000  # signed out: the panel shows how to pair again
         finally:
             for job in jobs:
                 job.cancel()
@@ -200,7 +205,7 @@ class Live:
             self._watch(False)
             if self._link:
                 self._app.voice.detach(self._link)
-            await self._close(1000)
+            await self._close(code)
 
     async def _close(self, code: int) -> None:
         try:

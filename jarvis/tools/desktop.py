@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from pydantic import Field
 
 from ..core.process import clean_env
-from ..desktop.service import fold, parse_keys
+from ..desktop.service import QUIET_KEYS, TERMINALS, fold, parse_keys
 from ..desktop.types import DesktopError, Element, Rect, WindowInfo
 from ..security.commands import classify
 from ..security.levels import EGRESS, EXEC, INPUT, WRITE, Assessment, Level, PolicyDenied
@@ -28,10 +28,11 @@ from .base import Image, NoParams, Params, Tool, ToolContext, ToolError, ToolRes
 if TYPE_CHECKING:
     from ..runtime import Jarvis
 
-# Opening these runs code, so it is not "opening a document".
-RUNNABLE = {
-    ".exe", ".msi", ".msix", ".appx", ".bat", ".cmd", ".com", ".scr", ".pif", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".hta", ".jar", ".py",
-    ".pyw", ".sh", ".reg", ".inf", ".msc", ".cpl", ".lnk", ".url", ".appref-ms", ".application", ".chm", ".gadget", ".scf", ".settingcontent-ms", ".library-ms", ".iso", ".vhd", ".vhdx", ".xll",
+# Opening one of these shows it. Any other kind of file may run something, and Windows knows too many of those to list.
+SHOWN = {
+    ".txt", ".md", ".log", ".csv", ".tsv", ".json", ".xml", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".conf", ".pdf", ".docx", ".xlsx", ".pptx", ".doc", ".xls", ".ppt", ".odt", ".ods", ".odp", ".rtf", ".epub",
+    ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff", ".heic", ".svg", ".ico", ".mp3", ".wav", ".flac", ".m4a", ".ogg", ".opus", ".aac", ".wma", ".mp4", ".mkv", ".mov", ".avi", ".webm", ".wmv", ".srt",
+    ".html", ".htm", ".css", ".scss", ".zip", ".7z", ".rar", ".gz", ".tar", ".java", ".kt", ".c", ".h", ".cpp", ".hpp", ".cs", ".go", ".rs", ".ts", ".tsx", ".jsx", ".dart", ".swift", ".vue", ".sql", ".ipynb", ".ics", ".eml",
 }  # fmt: skip
 _USER_FOLDERS = ("", "Downloads", "Documents", "Desktop", "Pictures", "Music", "Videos")
 
@@ -83,7 +84,7 @@ class ScrollParams(Params):
 
 
 class TypeParams(Params):
-    text: str = Field(description="Text to type", max_length=5000)
+    text: str = Field(description="Text to type", min_length=1, max_length=5000)
     into: str = Field("", description="Name or ref of the field; empty types where the cursor is")
     replace: bool = Field(False, description="Replace what is in the field")
     submit: bool = Field(False, description="Press Enter afterwards")
@@ -194,8 +195,8 @@ def _open_target(p: OpenPathParams, ctx: ToolContext) -> Path:
 
 def _assess_path(p: OpenPathParams, ctx: ToolContext) -> Assessment:
     path = _open_target(p, ctx)
-    if path.is_file() and path.suffix.lower() in RUNNABLE:
-        return Assessment(Level.ELEVATED, f"Run {path.name}", str(path), effects=frozenset({EXEC, INPUT}), detail={"why": "Opening this kind of file runs it."})
+    if path.is_file() and path.suffix.lower() not in SHOWN:
+        return Assessment(Level.ELEVATED, f"Open {path.name}", str(path), effects=frozenset({EXEC, INPUT}), detail={"why": "Opening this kind of file can run a program."})
     return Assessment(Level.NORMAL, f"Open {path.name or path}", str(path), f"open:{path}", frozenset({INPUT}))
 
 
@@ -363,7 +364,7 @@ async def screen_locate(p: LocateParams, ctx: ToolContext) -> ToolResult:
     from ..providers.types import Message
 
     desktop = ctx.app.desktop
-    window = await desktop.run(desktop.target, p.window)
+    window, area = await desktop.run(lambda: (w := desktop.target(p.window), desktop.seen(w)))
     image, _ = await _capture(ctx, p.window, False)
     data = await asyncio.to_thread(_png, image, 1280)
     answer = await ask_model(ctx, "vision", [
@@ -378,7 +379,7 @@ async def screen_locate(p: LocateParams, ctx: ToolContext) -> ToolResult:
         spot, x, y = {}, 0.0, 0.0
     if not spot.get("found") or not (0 <= x <= 1000 and 0 <= y <= 1000):
         raise ToolError(f"Nothing like '{p.description}' was found in {_where(window)}.")
-    cx, cy = window.rect.left + round(x * window.rect.width / 1000), window.rect.top + round(y * window.rect.height / 1000)
+    cx, cy = area.left + round(x * area.width / 1000), area.top + round(y * area.height / 1000)
     element = Element(p.description, "picture match", Rect(cx - 12, cy - 12, cx + 12, cy + 12))
     snap = await desktop.run(desktop._store, window, [element], "text recognition")
     return ToolResult(f"'{p.description}' seems to be at {cx},{cy}", f"[e1] at {cx},{cy} in snapshot {snap.id}. Click it with ui_click ref=e1 snapshot={snap.id}; the owner confirms first because this is a visual guess.", {"x": cx, "y": cy, "snapshot": snap.id}, private="what is on your screen")
@@ -387,20 +388,41 @@ async def screen_locate(p: LocateParams, ctx: ToolContext) -> ToolResult:
 # -- mouse ----------------------------------------------------------------------------------------
 
 
+def _starts_something(desktop: Any, window: WindowInfo, element: Element | None, kind: str) -> str:
+    """Why this click could run a program or a command. Empty when it cannot."""
+    name = element.name if element else ""
+    if kind in ("right", "middle") and desktop.is_terminal(window) and window.app != "explorer":
+        return "in a terminal such a click can paste what is on the clipboard and run it"
+    if kind == "double" and (window.app == "explorer" or (element and element.shell)) and Path(name).suffix.lower() not in SHOWN:
+        return "it opens this, whatever it is, and that can run a program"
+    if desktop.unsent(window) and window.app not in TERMINALS:
+        return f"it may run what was typed there: {desktop.unsent(window)[:200]}"
+    if window.app == "explorer" and element and element.role == "button" and fold(name) in ("ok", "run", "ठीक है", "ठीक"):
+        return "it can run what is written in this window"
+    return ""
+
+
 async def _assess_click(p: ClickParams, ctx: ToolContext) -> Assessment:
     if not p.name and not p.ref:
         raise ToolError("Give the name of what to click, or a ref from screen_read.")
     desktop = ctx.app.desktop
-    window, element = await desktop.run(partial(desktop.resolve, name=p.name, ref=p.ref, role=p.role, window=p.window, snapshot=p.snapshot), timeout=20)
+
+    def look() -> tuple[WindowInfo, Element, str]:
+        window, element = desktop.resolve(name=p.name, ref=p.ref, role=p.role, window=p.window, snapshot=p.snapshot)
+        return window, element, _starts_something(desktop, window, element, p.kind)
+
+    window, element, starts = await desktop.run(look, timeout=20)
     _hold(ctx, (window, element))
-    ask = ""
-    if element.role == "picture match":
+    ask = starts
+    if starts:
+        pass
+    elif element.role == "picture match":
         ask = "it was found by its looks, so it may be the wrong spot"
     elif p.kind != "right" and element.role not in ("text field", "document") and CONSEQUENCES.search(element.name):
         ask = f"'{element.name[:60]}' may not be reversible"
     verb = {"double": "Double-click", "right": "Right-click", "middle": "Middle-click", "triple": "Triple-click"}.get(p.kind, "Click")
     return Assessment(
-        Level.NORMAL, f"{verb} {element.label()[:120]}", f"{element.role} {element.label()[:120]} in {window.process}", f"click:{window.app}", frozenset({INPUT}), ask=ask,
+        Level.ELEVATED if starts else Level.NORMAL, f"{verb} {element.label()[:120]}", f"{element.role} {element.label()[:120]} in {window.process}", "" if starts else f"click:{window.app}", frozenset({INPUT, EXEC} if starts else {INPUT}), ask=ask,
         detail={"window": window.title, "position": f"{element.rect.center[0]}, {element.rect.center[1]}"},
     )  # fmt: skip
 
@@ -445,25 +467,36 @@ async def _assess_mouse(p: MouseParams, ctx: ToolContext) -> Assessment:
         return Assessment(Level.NORMAL, f"Move the mouse to {p.x}, {p.y}", "mouse", "mouse:move", frozenset({INPUT}))
     desktop = ctx.app.desktop
 
-    def look() -> tuple[WindowInfo, Element | None]:
+    def look() -> tuple[WindowInfo, Element | None, str, WindowInfo | None]:
         snap = desktop.snapshot(p.snapshot)
         if not desktop._unchanged(snap, p.x, p.y):
             raise DesktopError("The screen changed since that view, so the position may be wrong. Use screen_read again.")
         desktop.check_window(snap.window)
         inside = [e for e in snap.elements if e.rect.contains(p.x, p.y)]
-        return snap.window, min(inside, key=lambda e: e.rect.width * e.rect.height, default=None)
+        element = min(inside, key=lambda e: e.rect.width * e.rect.height, default=None)
+        other = desktop._b.window_at(p.to_x, p.to_y) if p.action == "drag" else None
+        if other and other.pid != snap.window.pid:
+            desktop.check_window(other)
+        else:
+            other = None
+        return snap.window, element, _starts_something(desktop, snap.window, element, p.action), other
 
-    window, element = await desktop.run(look)
-    _hold(ctx, window)
+    window, element, starts, other = await desktop.run(look)
+    _hold(ctx, (window, other.pid if other else 0))
     label = element.label()[:100] if element else "an unnamed spot"
     ask = "" if element else "there is no known control at that position"
     if element and element.password:
         raise PolicyDenied("That is a password field. JARVIS never handles passwords.")
     if element and p.action in ("click", "double") and CONSEQUENCES.search(element.name):
         ask = f"'{element.name[:60]}' may not be reversible"
+    if p.action == "drag":
+        ask = f"it drops something into {other.process}" if other else "dragging in the Explorer can move files" if window.app == "explorer" else ask
     words = {"click": "Click", "double": "Double-click", "right": "Right-click", "drag": "Drag from"}
     end = f" to {p.to_x}, {p.to_y}" if p.action == "drag" else ""
-    return Assessment(Level.NORMAL, f"{words[p.action]} {label} at {p.x}, {p.y}{end}", f"{label} in {window.process}", f"mouse:{window.app}", frozenset({INPUT}), ask=ask, detail={"window": window.title})
+    return Assessment(
+        Level.ELEVATED if starts else Level.NORMAL, f"{words[p.action]} {label} at {p.x}, {p.y}{end}", f"{label} in {window.process}" + (f", to {other.process}" if other else ""), "" if starts or other else f"mouse:{window.app}",
+        frozenset({INPUT, EXEC} if starts else {INPUT}), ask=starts or ask, detail={"window": window.title},
+    )  # fmt: skip
 
 
 async def mouse(p: MouseParams, ctx: ToolContext) -> ToolResult:
@@ -471,10 +504,10 @@ async def mouse(p: MouseParams, ctx: ToolContext) -> ToolResult:
     if p.action == "move":
         await desktop.run(desktop._glide, p.x, p.y)
         return ToolResult(f"Moved the mouse to {p.x}, {p.y}", data={"x": p.x, "y": p.y})
-    window = _take(ctx) or (await desktop.run(desktop.snapshot, p.snapshot)).window
+    window, into = _take(ctx) or ((await desktop.run(desktop.snapshot, p.snapshot)).window, 0)
     if p.action == "drag":
         assert p.to_x is not None and p.to_y is not None
-        await desktop.run(desktop.drag, window, (p.x, p.y), (p.to_x, p.to_y))
+        await desktop.run(desktop.drag, window, (p.x, p.y), (p.to_x, p.to_y), into)
         return ToolResult(f"Dragged from {p.x}, {p.y} to {p.to_x}, {p.to_y} in {_where(window)}")
     await desktop.run(desktop.click, window, p.x, p.y, {"click": "single"}.get(p.action, p.action))
     return ToolResult(f"Clicked at {p.x}, {p.y} in {_where(window)}", data={"x": p.x, "y": p.y, "window": window.title})
@@ -503,35 +536,39 @@ async def scroll(p: ScrollParams, ctx: ToolContext) -> ToolResult:
 # -- keyboard -------------------------------------------------------------------------------------
 
 
+def _place(desktop: Any, p: TypeParams) -> tuple[WindowInfo, Element | None, bool]:
+    """(window, named field or None for where the cursor is, whether what is typed there can run)."""
+    window, field = desktop.target(p.window), None
+    desktop.check_window(window)
+    if p.into:
+        by_ref = re.fullmatch(r"\[?e\d+\]?", p.into.strip())
+        window, field = desktop.resolve(ref=p.into, window=p.window) if by_ref else desktop.resolve(name=p.into, role="text field", window=p.window)
+        if field.password:
+            raise PolicyDenied("That is a password field. Type it yourself; JARVIS never handles passwords.")
+    return window, field, desktop.is_terminal(window, field)
+
+
 async def _assess_type(p: TypeParams, ctx: ToolContext) -> Assessment:
-    if not p.text:
-        raise ToolError("There is no text to type.")
     if ctx.app.secrets.contains_secret(p.text):
         raise PolicyDenied("The text contains a key or token. Paste it yourself; JARVIS does not type secrets.")
+    if re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", p.text):
+        raise ToolError("The text contains control characters. Use press_keys for keys.")
     desktop = ctx.app.desktop
-
-    def look() -> tuple[WindowInfo, Element | None, bool]:
-        window = desktop.target(p.window)
-        desktop.check_window(window)
-        field = None
-        if p.into:
-            by_ref = re.fullmatch(r"\[?e\d+\]?", p.into.strip())
-            window, field = desktop.resolve(ref=p.into, window=p.window) if by_ref else desktop.resolve(name=p.into, role="text field", window=p.window)
-            if field.password:
-                raise PolicyDenied("That is a password field. Type it yourself; JARVIS never handles passwords.")
-        return window, field, desktop.is_terminal(window)
-
-    window, element, terminal = await desktop.run(look, timeout=20)
-    _hold(ctx, (window, element))
+    window, element, terminal = place = await desktop.run(_place, desktop, p, timeout=20)
+    _hold(ctx, place)
     where = f"{element.label()} in {window.process}" if element else window.process
     shown = p.text if len(p.text) <= 300 else p.text[:300] + "..."
     detail = {"text": shown, "window": window.title}
-    if terminal and (p.submit or "\n" in p.text):  # typing into a terminal runs commands, so command rules apply
-        verdict = classify(p.text, ctx.app.path_policy)
+    if terminal and (p.submit or re.search(r"[\r\n]", p.text)):  # this runs, so the rules for commands apply
+        line = desktop.unsent(window) + p.text
+        verdict = classify(line, ctx.app.path_policy)
         if verdict.deny:
             raise PolicyDenied(verdict.deny)
-        level = max(verdict.level, Level.NORMAL)
-        return Assessment(level, f"Run in {window.process}: {shown[:120]}", where, "", frozenset({INPUT, EXEC}), detail={**detail, "why": verdict.reason}, confirm_phrase=f"run {verdict.head}")
+        # Even a harmless line asks: JARVIS cannot see what already stands there, nor in which folder or on which computer it runs.
+        return Assessment(
+            max(verdict.level, Level.ELEVATED), f"Run in {window.process}: {line[:120]}", f"{where}: {line}", "", frozenset({INPUT, EXEC}),
+            detail={**detail, "why": verdict.reason if verdict.level > Level.NORMAL else "It runs in a window that is already open, where JARVIS cannot see the folder."}, confirm_phrase=f"run {verdict.head}",
+        )  # fmt: skip
     ask = "it is sent right away" if p.submit and window.app not in ("explorer",) and not re.search(r"search|address|find|खोज", element.name if element else "", re.I) and ctx.who.tainted else ""
     return Assessment(Level.NORMAL, f"Type {len(p.text)} characters into {window.process}", where, f"type:{window.app}", frozenset({INPUT}), detail=detail, ask=ask)
 
@@ -541,14 +578,14 @@ async def type_text(p: TypeParams, ctx: ToolContext) -> ToolResult:
     held = _take(ctx)
 
     def work() -> tuple[WindowInfo, str]:
-        window, element = held or (desktop.target(p.window), None)
+        window, element, terminal = held or _place(desktop, p)
         if element is not None:
             fresh = desktop._b.refresh(element)
             if fresh is None:
                 raise DesktopError(f"{element.label()} is no longer there. Use screen_read again.")
             desktop.click(window, *fresh.rect.clip(desktop._b.screen()).center, element=fresh if fresh.native is not None else None)
             time.sleep(0.1)
-        return window, desktop.type_text(window, p.text, replace=p.replace, submit=p.submit)
+        return window, desktop.type_text(window, p.text, replace=p.replace, submit=p.submit, terminal=True if element is not None else terminal)
 
     window, after = await desktop.run(work, timeout=20 + len(p.text) * 0.06)
     wanted, got = fold(p.text), fold(after)
@@ -558,29 +595,49 @@ async def type_text(p: TypeParams, ctx: ToolContext) -> ToolResult:
     return ToolResult(f"Typed the text into {_where(window)}", f"Typed {len(p.text)} characters into {_where(window)}.{note}", {"window": window.title, "characters": len(p.text), "note": note.strip()})
 
 
+def _for_windows(keys: list[str]) -> bool:
+    """Keys that Windows itself handles, whichever window is in front."""
+    return "+".join(keys) in ("win+l", "win+d", "win+tab", "alt+tab", "win+e", "win", "win+r", "win+s", "win+v", "printscreen") or keys[0].startswith("volume") or keys[0] in ("playpause", "nexttrack", "prevtrack")
+
+
+def _keys_place(desktop: Any, p: KeysParams) -> tuple[WindowInfo, bool]:
+    window = desktop.target(p.window)
+    desktop.check_window(window)
+    return window, desktop.is_terminal(window)
+
+
 async def _assess_keys(p: KeysParams, ctx: ToolContext) -> Assessment:
     keys = parse_keys(p.keys)
     desktop = ctx.app.desktop
     combo = "+".join(keys)
-    if combo in ("win+l", "win+d", "win+tab", "alt+tab", "win+e", "win", "win+r", "win+s", "win+v", "printscreen") or keys[0].startswith("volume") or keys[0] in ("playpause", "nexttrack", "prevtrack"):
+    if _for_windows(keys):
         return Assessment(Level.NORMAL, f"Press {combo}", "Windows", "keys:system", frozenset({INPUT}))
-    window, terminal = await desktop.run(lambda: (w := desktop.target(p.window), desktop.check_window(w), (w, desktop.is_terminal(w)))[-1])
-    _hold(ctx, window)
+    window, terminal = place = await desktop.run(_keys_place, desktop, p)
+    _hold(ctx, place)
     where = f"{window.process}"
-    if terminal and "enter" in keys:
-        return Assessment(Level.ELEVATED, f"Press {combo} in {window.process}, which runs what is typed there", where, effects=frozenset({INPUT, EXEC}), detail={"window": window.title})
+    if terminal and ("enter" in keys or (window.app != "explorer" and combo not in QUIET_KEYS)):
+        line = desktop.unsent(window)
+        why = f"It runs what is typed there: {line}" if line else "It opens or runs what is selected or typed there." if "enter" in keys else "In a terminal it can paste or run something."
+        return Assessment(Level.ELEVATED, f"Press {combo} in {window.process}", f"{where}: {line}" if line else where, effects=frozenset({INPUT, EXEC}), detail={"window": window.title, "why": why})
     ask = ""
-    if "delete" in keys and window.app == "explorer":
+    if window.app == "explorer" and ("delete" in keys or combo == "ctrl+d"):
         ask = "it can delete files" + (" permanently" if "shift" in keys else "")
+    elif window.app == "explorer" and combo in ("ctrl+v", "ctrl+z", "ctrl+y", "ctrl+shift+n"):
+        ask = "it can copy, move or change files"
     if combo == "alt+f4":
         ask = "it closes the program"
     return Assessment(Level.NORMAL, f"Press {combo}" + (f" {p.times} times" if p.times > 1 else ""), where, f"keys:{window.app}", frozenset({INPUT}), ask=ask, detail={"window": window.title})
 
 
 async def press_keys(p: KeysParams, ctx: ToolContext) -> ToolResult:
-    window = _take(ctx)
-    keys = parse_keys(p.keys)
-    await ctx.app.desktop.run(ctx.app.desktop.press, window, keys, p.times)
+    keys, desktop, held = parse_keys(p.keys), ctx.app.desktop, _take(ctx)
+
+    def work() -> WindowInfo | None:
+        window, terminal = (None, None) if _for_windows(keys) else held or _keys_place(desktop, p)
+        desktop.press(window, keys, p.times, terminal=terminal)
+        return window
+
+    window = await desktop.run(work)
     return ToolResult(f"Pressed {'+'.join(keys)}" + (f" in {_where(window)}" if window else ""), data={"keys": keys})
 
 

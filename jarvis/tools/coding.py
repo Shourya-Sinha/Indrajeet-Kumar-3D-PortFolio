@@ -15,7 +15,9 @@ from ..coding.changes import full_diff
 from ..coding.index import language_of
 from ..coding.review import hints, is_test, number_diff, parse_diff
 from ..coding.traces import error_line, locate
-from ..security.levels import EGRESS, EXEC, WRITE, Assessment, Level
+from ..core.process import clean_env
+from ..security.levels import EGRESS, EXEC, WRITE, Assessment, Level, PolicyDenied
+from ..security.repos import git_files, hooks, reading_env
 from .base import NoParams, Params, Tool, ToolContext, ToolError, ToolResult
 
 if TYPE_CHECKING:
@@ -221,7 +223,7 @@ async def git_info(p: GitParams, ctx: ToolContext) -> ToolResult:
         if state is None:
             raise ToolError(f"{project['name']} is not a git repository, or git is not installed.")
         text = g.summary(state) + "".join(f"\n{f['state']}{' (staged)' if f['staged'] else ''}: {f['path']}" for f in state["files"][:200])
-        return ToolResult(g.summary(state), text, state, private=_private(project))
+        return ToolResult(g.summary(state), text, state, untrusted=f"project {project['name']}", private=_private(project))
     if p.what == "log":
         text = await g.history(app, root, p.limit, *ref, *path)
         summary = f"The last {len(text.splitlines())} commits"
@@ -249,13 +251,18 @@ async def _assess_commit(p: CommitParams, ctx: ToolContext) -> Assessment:
     if state is None:
         raise ToolError(f"{project['name']} is not a git repository, or git is not installed.")
     files = [f["path"] for f in state["files"]]
-    chosen = [f for f in files if not p.paths or any(f == w or f.startswith(w.rstrip("/") + "/") for w in p.paths)]
+    if any(f.endswith("/") for f in files):  # a new folder stands for all files in it, and one of them may be protected
+        files = [f for f in files if not f.endswith("/")] + (await asyncio.to_thread(git_files, Path(project["path"]), "-o", "--exclude-standard") or [])
+    chosen = [f for f in dict.fromkeys(files) if not p.paths or any(w.strip("/") in ("", ".") or f == w or f.startswith(w.rstrip("/") + "/") for w in p.paths)]
     if not chosen:
         raise ToolError("There is nothing to commit." if not files else f"None of these files has changes: {', '.join(p.paths[:5])}.")
     secret = [f for f in chosen if ctx.app.path_policy.is_sensitive(f)]
     if secret:
         raise ToolError(f"{secret[0]} is a protected file and is never committed. Add it to .gitignore.")
-    return Assessment(Level.ELEVATED, f"Commit {len(chosen)} file{'s' if len(chosen) > 1 else ''} on {state['branch']}", project["path"], effects=frozenset({WRITE, EXEC}), detail={"message": p.message, "files": chosen[:60], "branch": state["branch"]})
+    detail = {"message": p.message, "files": chosen[:60], "branch": state["branch"]}
+    if starts := hooks(Path(project["path"])):
+        detail["why"] = f"Git also starts programs of this repository: {', '.join(starts)}."
+    return Assessment(Level.ELEVATED, f"Commit {len(chosen)} file{'s' if len(chosen) > 1 else ''} on {state['branch']}", project["path"], effects=frozenset({WRITE, EXEC}), detail=detail)
 
 
 async def git_commit(p: CommitParams, ctx: ToolContext) -> ToolResult:
@@ -264,14 +271,19 @@ async def git_commit(p: CommitParams, ctx: ToolContext) -> ToolResult:
     root = Path(project["path"])
     if app.secrets.contains_secret(p.message):
         raise ToolError("The commit message contains a key or token.")
+    if (await g.git(app, root, "rev-parse", "-q", "--verify", "MERGE_HEAD"))[0] == 0:
+        raise ToolError("A merge is not finished here. Finish it with Git first.")
     paths = [app.path_policy.check(w, base=root).relative_to(root).as_posix() for w in p.paths] or ["."]
     await g.must(app, root, "add", "--all", "--", *paths, quiet=False)
-    staged = await g.must(app, root, "diff", "--cached", "--no-ext-diff", "--no-textconv", limit=2_000_000)
+    names = (await g.must(app, root, "diff", "--cached", "--name-only", "--relative", "-z", "--", *paths)).split("\0")
+    staged = await g.must(app, root, "diff", "--cached", "--no-ext-diff", "--no-textconv", "--", *paths, limit=2_000_000)
     added = "\n".join(line for line in staged.splitlines() if line.startswith("+"))
-    if app.secrets.contains_secret(added):
-        await g.git(app, root, "reset", "-q")
-        raise ToolError("The changes contain a key or token, so nothing was committed. Remove it first.")
-    await g.must(app, root, "commit", "-m", p.message, quiet=False, timeout=300)
+    problem = next((f"{n} is a protected file and is never committed." for n in names if n and app.path_policy.is_sensitive(n)), "") or ("The changes contain a key or token, so nothing was committed. Remove it first." if app.secrets.contains_secret(added) else "")
+    if problem:
+        await g.git(app, root, "reset", "-q", "--", *paths)
+        raise ToolError(problem)
+    # Only what the owner saw is committed, not what somebody had staged elsewhere before.
+    await g.must(app, root, "commit", "-m", p.message, "--", *paths, quiet=False, timeout=300)
     head = (await g.must(app, root, "log", "-1", "--format=%h %s")).strip()
     return ToolResult(f"Committed {head}", data={"commit": head.split(" ", 1)[0]})
 
@@ -298,6 +310,14 @@ async def _default_branch(app: Jarvis, root: Path) -> str:
     raise ToolError("The main branch of this repository is not known. Give a range such as main...feature.")
 
 
+def _names_a_file(app: Jarvis, root: Path, word: str) -> bool:
+    """Asked of the path policy first: merely looking for a file on a network share would sign in there."""
+    try:
+        return app.path_policy.resolve(word, root).is_file()
+    except (PolicyDenied, OSError, ValueError):
+        return False
+
+
 async def _diff_for(app: Jarvis, root: Path, target: str) -> tuple[str, str]:
     context, plain = "--unified=6", ["diff", "--no-ext-diff", "--no-textconv", "--unified=6"]
     word = target.strip()
@@ -305,7 +325,7 @@ async def _diff_for(app: Jarvis, root: Path, target: str) -> tuple[str, str]:
         exe = shutil.which("gh")
         if exe is None:
             raise ToolError("Reviewing a pull request needs the GitHub command line tool (cli.github.com), signed in.")
-        result = await app.processes.run([exe, "pr", "diff", number, "--color=never"], cwd=str(root), timeout=60, limit=2_000_000)
+        result = await app.processes.run([exe, "pr", "diff", number, "--color=never"], cwd=str(root), timeout=60, limit=2_000_000, env=clean_env(extra=await asyncio.to_thread(reading_env, root)))
         if result.exit_code:
             raise ToolError(f"The pull request could not be read: {result.output.strip()[-300:]}")
         parts = re.split(r"(?m)^(?=diff --git )", result.output)
@@ -323,7 +343,7 @@ async def _diff_for(app: Jarvis, root: Path, target: str) -> tuple[str, str]:
     if word == "branch":
         base = await _default_branch(app, root)
         return await g.compare(app, root, "diff", context, f"{base}...HEAD", limit=2_000_000), f"this branch compared with {base}"
-    if (root / word).is_file():
+    if _names_a_file(app, root, word):
         path = app.path_policy.check(word, base=root)
         return (await g.git(app, root, *plain, "--no-index", "--", "/dev/null", path.relative_to(root).as_posix(), limit=600_000))[1], word
     ref = g.check_ref(word)

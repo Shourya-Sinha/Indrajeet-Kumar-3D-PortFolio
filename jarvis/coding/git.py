@@ -52,7 +52,7 @@ async def must(app: Jarvis, folder: Path, *args: str, **options: Any) -> str:
 
 async def compare(app: Jarvis, folder: Path, *what: str, path: str = "", limit: int = 400_000) -> str:
     """The output of `git diff` or `git show`, for this folder only and without the files the owner protects."""
-    hidden = [f":(exclude,icase,glob)**/{p.strip('/')}{end}" for p in app.settings.current.files.deny_patterns for end in ("", "/**")]
+    hidden = [f":(exclude,icase,glob)**/{p.strip('/')}{end}" for p in app.settings.current.files.deny_patterns if not p.startswith("!") for end in ("", "/**")]
     return await must(app, folder, what[0], "--no-ext-diff", "--no-textconv", "--relative", *what[1:], "--", path or ".", *hidden, limit=limit)
 
 

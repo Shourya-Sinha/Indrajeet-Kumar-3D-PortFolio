@@ -127,10 +127,11 @@ class ProjectService:
     def _remember(self, project_id: str, name: str, profile: dict[str, Any]) -> None:
         """The basic architecture stays in memory, so every agent knows it without looking again."""
         memory = self._app.memory
-        parts = [f"{u['folder'] or 'root'}: {', '.join([u['language'], *u['frameworks'], *u['stores']])} ({u['manager']})" for u in profile["units"][:8]]
+        plain = lambda t: re.sub(r"[^\w./ -]", "_", t)[:60]  # noqa: E731  names of a downloaded project end up in every later request
+        parts = [f"{plain(u['folder']) or 'root'}: {', '.join([u['language'], *u['frameworks'], *u['stores']])} ({u['manager']})" for u in profile["units"][:8]]
         if not parts:
             return
-        text = f"Project {name} consists of " + "; ".join(parts) + "."
+        text = f"Project {plain(name)} consists of " + "; ".join(parts) + "."
         old = [m for m in memory.list("architecture", project_id) if m["source"] == "project scan"]
         if old and old[0]["content"] == text:
             return

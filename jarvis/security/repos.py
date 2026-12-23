@@ -93,6 +93,23 @@ def _ask(folder: Path, args: list[str], seconds: float) -> tuple[int, list[str]]
     return done.returncode, [name for part in done.stdout.decode("utf-8", "replace").split("\0") if (name := part.strip("\r\n"))]
 
 
+def hooks(folder: Path) -> list[str]:
+    """Programs of the repository that Git starts by itself when something is committed."""
+    try:
+        found = _repository(folder)
+        if found is None:
+            return []
+        text = (found[1] / "config").read_text(encoding="utf-8", errors="replace")[:500_000] if (found[1] / "config").is_file() else ""
+        own = re.search(r"^[ \t]*hooksPath[ \t]*=[ \t]*(.+?)[ \t]*$", text, re.I | re.M)
+        if own and is_network_path(own[1]):
+            return [own[1]]
+        place = found[0] / own[1].strip('"') if own else found[1] / "hooks"
+        names = ("pre-commit", "prepare-commit-msg", "commit-msg", "post-commit")
+        return [n for n in names if (place / n).is_file()] if place.is_dir() else []
+    except OSError:
+        return []
+
+
 def git_files(folder: Path, *which: str) -> list[str] | None:
     """The files Git knows in this folder. None when it cannot be asked."""
     done = _ask(folder, ["ls-files", "-z", *which], 60)

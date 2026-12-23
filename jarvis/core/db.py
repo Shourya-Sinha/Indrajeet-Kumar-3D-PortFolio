@@ -7,7 +7,7 @@ import sqlite3
 import threading
 import time
 import uuid
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -117,6 +117,15 @@ def dumps(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"), default=str)
 
 
+def in_every_text(change: Callable[[str], str], value: Any) -> Any:
+    """Applies `change` to every text inside nested data, so that the data stays valid JSON."""
+    if isinstance(value, dict):
+        return {k: in_every_text(change, v) for k, v in value.items()}
+    if isinstance(value, list | tuple | set | frozenset):
+        return [in_every_text(change, v) for v in value]
+    return value if value is None or isinstance(value, bool | int | float) else change(str(value))
+
+
 class Database:
     """One WAL connection behind a lock. Statements are short, so callers on the event loop are fine."""
 
@@ -186,6 +195,16 @@ class Database:
 
     def kv_set(self, key: str, value: Any) -> None:
         self.execute("INSERT INTO kv(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, dumps(value)))
+
+    def nothing_runs(self) -> None:
+        """Ends what the records still call running. True only when JARVIS starts, and after a backup was restored."""
+        cut_off, now = "JARVIS was closed while this ran", time.time()
+        with self.tx() as conn:
+            conn.execute("UPDATE runs SET status='interrupted', error=?, finished_at=? WHERE status IN ('running','queued')", (cut_off, now))
+            conn.execute("UPDATE tool_calls SET status='cancelled', error=? WHERE status IN ('running','waiting')", (cut_off,))
+            conn.execute("UPDATE approvals SET status='expired', decided_at=? WHERE status='pending'", (now,))
+            conn.execute("UPDATE workflow_runs SET status='interrupted', finished_at=? WHERE status='running'", (now,))
+            conn.execute("UPDATE scans SET status='cancelled', finished_at=? WHERE status='running'", (now,))
 
     def backup_to(self, path: Path) -> None:
         dest = sqlite3.connect(str(path))

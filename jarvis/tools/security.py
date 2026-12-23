@@ -172,6 +172,12 @@ async def findings_list(p: ListParams, ctx: ToolContext) -> ToolResult:
     return ToolResult(head, "\n".join([head, *(show(r) + (f"\n  note: {r['note']}" if r["note"] else "") for r in rows)]), {"findings": rows}, untrusted=f"findings of {name}", private=_private(name))
 
 
+def _assess_judge(p: UpdateParams, ctx: ToolContext) -> Assessment:
+    found = ctx.app.security.finding(p.finding)
+    hides = p.status in ("accepted", "false_positive")  # code that was read could talk a model into this
+    return Assessment(Level.NORMAL, f"Mark '{found['title']}' as {p.status.replace('_', ' ')}", found["id"], "finding", detail={"why": p.note}, ask="it takes a finding off the list" if hides else "")
+
+
 async def finding_update(p: UpdateParams, ctx: ToolContext) -> ToolResult:
     row = ctx.app.security.judge(p.finding, p.status, p.note)
     return ToolResult(f"Marked '{row['title']}' as {p.status.replace('_', ' ')}", data={"finding": row["id"], "status": row["status"]})
@@ -374,7 +380,7 @@ def tools() -> list[Tool]:
     return [
         Tool("code_scan", "Scan a project", "Scan the open project for security problems with real scanners.", ScanParams, Level.READ, code_scan, assess=_assess_scan, timeout_s=3600, serial=True, returns=listed, method="child process", **common),
         Tool("findings_list", "List findings", "Security findings of the open project, most serious first.", ListParams, Level.READ, findings_list, method="in process", **common),
-        Tool("finding_update", "Judge a finding", "Record what reading the code showed about a finding.", UpdateParams, Level.NORMAL, finding_update, method="in process", **common),
+        Tool("finding_update", "Judge a finding", "Record what reading the code showed about a finding.", UpdateParams, Level.NORMAL, finding_update, assess=_assess_judge, method="in process", **common),
         Tool("web_check", "Check a website", "Check headers, encryption, cookies and exposed files of a website.", WebParams, Level.NORMAL, web_check, assess=_assess_web, timeout_s=3600, returns=listed, method="network", **common),
         Tool("port_scan", "Check ports", "Open ports of this computer, or of a host in an authorized scope.", PortParams, Level.READ, port_scan, assess=_assess_ports, timeout_s=900, serial=True, method="network", **common),
         Tool("malware_scan", "Check for malware", "Check a file or folder with YARA and Defender. Starts nothing, deletes nothing.", MalwareParams, Level.READ, malware_scan, assess=_assess_malware, timeout_s=3600, serial=True, returns=listed, method="child process", **common),

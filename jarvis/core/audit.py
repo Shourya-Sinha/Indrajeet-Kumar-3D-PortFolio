@@ -8,7 +8,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from .db import Database, dumps
+from .db import Database, dumps, in_every_text
 from .events import EventBus
 
 KINDS = ("command", "model", "tool", "permission", "security", "settings", "voice", "system", "error", "automation")
@@ -46,13 +46,13 @@ class AuditLog:
             "ts": round(time.time(), 3),
             "actor": actor,
             "kind": kind,
-            "action": action,
+            "action": self._redact(action)[:500],
             "target": self._redact(str(target))[:500],
             "status": status,
             "level": level,
             "run_id": run_id,
             "duration_ms": None if duration_ms is None else round(duration_ms, 1),
-            "detail": self._redact(dumps(detail))[:8000],
+            "detail": dumps(in_every_text(self._redact, detail))[:8000],
         }
         with self._db.tx() as conn:
             last = conn.execute("SELECT hash FROM audit ORDER BY id DESC LIMIT 1").fetchone()

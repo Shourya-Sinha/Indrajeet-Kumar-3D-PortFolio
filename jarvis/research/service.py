@@ -36,6 +36,8 @@ ENGINES = {
     "wikipedia": ("Wikipedia", "Encyclopedia articles only. Works without an account.", "https://www.wikipedia.org"),
 }
 
+SEARCH_KEYS = ("search:tavily", "search:brave")  # their names in the credential store
+
 
 class Research:
     def __init__(self, app: Jarvis) -> None:

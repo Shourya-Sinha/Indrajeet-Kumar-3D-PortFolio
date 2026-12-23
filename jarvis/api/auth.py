@@ -6,6 +6,7 @@ sends that in a header. There are no cookies, so another website cannot make the
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import os
@@ -31,6 +32,7 @@ class Sessions:
         self._audit = app.audit
         self._codes: dict[str, float] = {}
         self._failures: list[float] = []
+        self._ended = asyncio.Event()
         self.control_token = secrets.token_urlsafe(32)  # for the jarvis command on this computer, see runtime.json
 
     def new_code(self, minutes: float = 10) -> str:
@@ -70,11 +72,26 @@ class Sessions:
     def is_control(self, token: str) -> bool:
         return secrets.compare_digest(token.encode(), self.control_token.encode())
 
+    async def until_ended(self, token: str) -> None:
+        """Returns when this browser is no longer paired, so that its open connection ends as well."""
+        while self.check(token) is not None:
+            try:
+                async with asyncio.timeout(600):
+                    await self._ended.wait()
+            except TimeoutError:
+                continue
+
+    def _signal(self) -> None:
+        self._ended.set()
+        self._ended = asyncio.Event()
+
     def end(self, token: str) -> None:
         self._db.execute("DELETE FROM sessions WHERE token_hash=?", (_hash(token),))
+        self._signal()
 
     def end_others(self, token: str) -> int:
         count = self._db.execute("DELETE FROM sessions WHERE token_hash!=?", (_hash(token),))
+        self._signal()
         self._audit.log("security", "other browsers signed out", actor="owner", count=count)
         return count
 

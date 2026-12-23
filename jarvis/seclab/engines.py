@@ -25,6 +25,7 @@ from ..config.paths import data_file
 from ..core.extras import how_to_add
 from ..core.net import guarded_client
 from ..core.process import clean_env
+from ..security.paths import walk
 from ..security.repos import git_files, reading_env
 from .deps import Package, fixed_versions, next_fix, packages_of, severity_of
 from .rules import SECRETS, SEVERITIES, Finding, mask, scan_text
@@ -476,7 +477,7 @@ def _trivy(severity: str | None) -> str:
 
 def _walk(folder: Path, limit: int = 50_000) -> list[Path]:
     out: list[Path] = []
-    for base, dirs, files in os.walk(folder):
+    for base, dirs, files in walk(folder):
         dirs[:] = [d for d in dirs if d not in (".git", "node_modules", ".venv", "venv", "__pycache__")]
         out += [Path(base, f) for f in files]
         if len(out) >= limit:

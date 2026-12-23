@@ -38,6 +38,11 @@ class Assessment:
     ask: str = ""  # reason to ask even when the level is allowed
     confirm_phrase: str = ""
 
+    @property
+    def key(self) -> str:
+        """What a permission that lasts covers. A special reason to ask is part of it, so allowing ordinary clicks never covers "Delete"."""
+        return f"{self.grant_key}|{self.ask}" if self.grant_key and self.ask else self.grant_key
+
 
 class PolicyDenied(Exception):
     """A policy refused the operation. The message is safe to show to the owner and the model."""

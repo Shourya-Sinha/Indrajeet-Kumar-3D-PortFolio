@@ -4,20 +4,25 @@ from __future__ import annotations
 
 import asyncio
 import difflib
+import hashlib
 import os
 import re
 import shutil
 import tempfile
 import time
+from itertools import islice
 from pathlib import Path
 from typing import Literal
 
 from pydantic import Field
 
 from ..core.db import dumps
-from ..security.levels import WRITE, Assessment, Level
+from ..core.trash import discard, final_because, size_of
+from ..security.levels import WRITE, Assessment, Level, PolicyDenied
+from ..security.paths import is_link, starts_by_itself, walk
+from ..security.untrusted import warning_signs
 from .base import Params, Tool, ToolContext, ToolError, ToolResult
-from .extract import DOCUMENT_TYPES, decode, extract_text, is_binary
+from .extract import DOCUMENT_TYPES, decode, encoding_of, extract_text, is_binary
 
 SKIP_DIRS = {
     ".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build", "target", ".next", ".nuxt", ".gradle", ".idea", ".dart_tool",
@@ -79,20 +84,32 @@ def make_diff(before: str, after: str, name: str, limit: int = 12_000) -> str:
     return text if len(text) <= limit else text[:limit] + "\n[... diff shortened ...]"
 
 
-def atomic_write(path: Path, text: str, newline: str = "") -> None:
+def atomic_write(path: Path, text: str, encoding: str = "utf-8") -> None:
     """Write next to the target, then swap, so a crash never leaves half a file."""
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".jarvis-", suffix=".tmp")
     try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline=newline) as fh:
-            fh.write(text)
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(text.encode(encoding))
         if path.exists():
             shutil.copymode(path, tmp)
         elif os.name == "posix":
             os.chmod(tmp, 0o644)
         os.replace(tmp, path)
+    except PermissionError as exc:
+        raise ToolError(f"{path.name} cannot be changed. It is read-only, or another program has it open.") from exc
     finally:
         if os.path.exists(tmp):
             os.unlink(tmp)
+
+
+def _like_before(path: Path, text: str) -> str:
+    """The encoding the file has, when it can hold the new text."""
+    encoding = encoding_of(path.read_bytes())
+    try:
+        text.encode(encoding)
+    except UnicodeEncodeError:
+        return "utf-8"
+    return encoding
 
 
 def read_text_exact(path: Path, max_bytes: int = 5_000_000) -> str:
@@ -102,7 +119,10 @@ def read_text_exact(path: Path, max_bytes: int = 5_000_000) -> str:
     data = path.read_bytes()
     if is_binary(data[:8192]):
         raise ToolError(f"{path.name} is a binary file and cannot be edited as text.")
-    return decode(data)
+    try:
+        return data.decode(encoding_of(data))
+    except UnicodeDecodeError as exc:
+        raise ToolError(f"{path.name} is saved in a way JARVIS does not know, so editing could damage it.") from exc
 
 
 # -- undo log -------------------------------------------------------------------------------------
@@ -117,6 +137,12 @@ def remember_change(ctx: ToolContext, kind: str, entries: list[dict]) -> None:
     ctx.app.db.kv_set("file_changes", log[-100:])
 
 
+def _content_id(path: Path) -> str:
+    """To notice, before an undo, that somebody else has changed the file since."""
+    with path.open("rb") as fh:
+        return hashlib.file_digest(fh, "sha256").hexdigest()
+
+
 def keep_copy(ctx: ToolContext, path: Path) -> str:
     folder = ctx.app.paths.backups / "files" / ctx.call_id
     folder.mkdir(parents=True, exist_ok=True)
@@ -128,12 +154,17 @@ def keep_copy(ctx: ToolContext, path: Path) -> str:
 # -- reading --------------------------------------------------------------------------------------
 
 
+def _names(text: str) -> str:
+    """Names of files are not the owner's words when they read like orders; a website can choose the name of a download."""
+    return "file names" if warning_signs(text) else ""
+
+
 def _walk(root: Path, app, deadline: float):
-    for folder, dirs, files in os.walk(root):
+    for folder, dirs, files in walk(root):
         dirs[:] = [d for d in dirs if d.lower() not in SKIP_DIRS and not d.startswith(".")]
         for name in files:
             path = Path(folder) / name
-            if not app.path_policy.is_sensitive(str(path)):
+            if not app.path_policy.is_sensitive(str(path)) and (not is_link(path) or app.path_policy.allowed(str(path))):
                 yield path
         if time.monotonic() > deadline:
             return
@@ -153,7 +184,10 @@ async def file_search(p: SearchParams, ctx: ToolContext) -> ToolResult:
             for path in _walk(root, ctx.app, deadline):
                 if p.where == "name":
                     if all(w in path.name.lower() for w in words):
-                        stat = path.stat()
+                        try:
+                            stat = path.stat()
+                        except OSError:
+                            continue  # deleted in the meantime, or a link that leads nowhere
                         hits.append({"path": str(path), "size": stat.st_size, "modified": stat.st_mtime})
                 else:
                     try:
@@ -175,7 +209,8 @@ async def file_search(p: SearchParams, ctx: ToolContext) -> ToolResult:
     hits, partial = await asyncio.to_thread(search)
     lines = [f"{h['path']}:{h['line']}: {h['text']}" if "line" in h else f"{h['path']} ({_size(h['size'])})" for h in hits]
     summary = f"Found {len(hits)} file{'s' if len(hits) != 1 else ''} for '{p.query}'" + (" (more may exist)" if partial else "")
-    return ToolResult(summary, summary + "\n" + "\n".join(lines), {"hits": hits, "partial": partial}, private="your file names" if p.where == "name" else "your files")
+    found = "\n".join(lines)
+    return ToolResult(summary, f"{summary}\n{found}", {"hits": hits, "partial": partial}, untrusted="text in your files" if hits and p.where == "content" else _names(found), private="your file names" if p.where == "name" else "your files")
 
 
 async def file_list(p: PathParams, ctx: ToolContext) -> ToolResult:
@@ -195,8 +230,8 @@ async def file_list(p: PathParams, ctx: ToolContext) -> ToolResult:
 
     entries = await asyncio.to_thread(scan)
     lines = [f"{e['name']}/" if e["dir"] else f"{e['name']} ({_size(e['size'])})" for e in entries[:300]]
-    summary = f"{folder}: {len(entries)} items"
-    return ToolResult(summary, summary + "\n" + "\n".join(lines), {"path": str(folder), "entries": entries[:1000]}, private="your file names")
+    summary, found = f"{folder}: {len(entries)} items", "\n".join(lines)
+    return ToolResult(summary, f"{summary}\n{found}", {"path": str(folder), "entries": entries[:1000]}, untrusted=_names(found), private="your file names")
 
 
 async def file_read(p: ReadParams, ctx: ToolContext) -> ToolResult:
@@ -231,9 +266,17 @@ def _assess_write(p: WriteParams, ctx: ToolContext) -> Assessment:
             before = "[binary or very large file]"
     verb = "Replace" if exists else "Create"
     return Assessment(
-        Level.ELEVATED, f"{verb} {path.name}", str(path), f"write:{path.parent}", frozenset({WRITE}),
-        detail={"diff": make_diff(before, p.content, path.name), "overwrites": exists}, ask="it replaces an existing file" if exists else "",
+        Level.ELEVATED, f"{verb} {path.name}", str(path), _key(path), frozenset({WRITE}),
+        detail={"diff": make_diff(before, p.content, path.name), "overwrites": exists}, ask=_later(path) or ("it replaces an existing file" if exists else ""),
     )  # fmt: skip
+
+
+def _later(path: Path) -> str:
+    return "what is in this file runs by itself later, for example when you sign in or open a terminal" if starts_by_itself(path) else ""
+
+
+def _key(path: Path) -> str:
+    return "" if starts_by_itself(path) else f"write:{path.parent}"
 
 
 async def file_write(p: WriteParams, ctx: ToolContext) -> ToolResult:
@@ -243,13 +286,14 @@ async def file_write(p: WriteParams, ctx: ToolContext) -> ToolResult:
         existed = path.exists()
         entry = {"path": str(path), "copy": keep_copy(ctx, path) if existed else None}
         path.parent.mkdir(parents=True, exist_ok=True)
-        atomic_write(path, p.content)
-        remember_change(ctx, "write", [entry])
+        encoding = _like_before(path, p.content) if existed else "utf-8"
+        atomic_write(path, p.content, encoding)
+        remember_change(ctx, "write", [{**entry, "after": _content_id(path)}])
+        if path.read_bytes() != p.content.encode(encoding):
+            raise ToolError("The file was written but reading it back gave different content.")
         return existed
 
     existed = await asyncio.to_thread(work)
-    if path.read_text(encoding="utf-8") != p.content.replace("\r\n", "\n"):
-        raise ToolError("The file was written but reading it back gave different content.")
     return ToolResult(f"{'Replaced' if existed else 'Created'} {path} ({_size(path.stat().st_size)})", data={"path": str(path), "change_id": ctx.call_id})
 
 
@@ -269,7 +313,7 @@ def _assess_edit(p: EditParams, ctx: ToolContext) -> Assessment:
     if not path.is_file():
         raise ToolError(f"{path} does not exist.")
     before, after = _edited(p, path)
-    return Assessment(Level.ELEVATED, f"Edit {path.name}", str(path), f"write:{path.parent}", frozenset({WRITE}), detail={"diff": make_diff(before, after, path.name)})
+    return Assessment(Level.ELEVATED, f"Edit {path.name}", str(path), _key(path), frozenset({WRITE}), detail={"diff": make_diff(before, after, path.name)}, ask=_later(path))
 
 
 async def file_edit(p: EditParams, ctx: ToolContext) -> ToolResult:
@@ -278,8 +322,8 @@ async def file_edit(p: EditParams, ctx: ToolContext) -> ToolResult:
     def work() -> str:
         before, after = _edited(p, path)
         entry = {"path": str(path), "copy": keep_copy(ctx, path)}
-        atomic_write(path, after)
-        remember_change(ctx, "edit", [entry])
+        atomic_write(path, after, _like_before(path, after))
+        remember_change(ctx, "edit", [{**entry, "after": _content_id(path)}])
         return make_diff(before, after, path.name)
 
     diff = await asyncio.to_thread(work)
@@ -296,7 +340,16 @@ def _destination(p: MoveParams, ctx: ToolContext) -> tuple[Path, Path]:
         target = ctx.app.path_policy.check(str(target / source.name), "write")
     if target.exists() and target != source and not _same_file(source, target):
         raise ToolError(f"{target} already exists. Nothing was moved.")
+    if source.is_dir():
+        hidden = _protected_inside(source, ctx)
+        if hidden and any(not ctx.app.path_policy.is_sensitive(str(target / h.relative_to(source))) for h in hidden):
+            raise PolicyDenied(f"{source.name} contains {hidden[0].name}, which would no longer be protected at its new place.")
     return source, target
+
+
+def _protected_inside(folder: Path, ctx: ToolContext) -> list[Path]:
+    found = (Path(base, name) for base, _, files in walk(folder) for name in files if ctx.app.path_policy.is_sensitive(os.path.join(base, name)))
+    return list(islice(found, 50))
 
 
 def _same_file(a: Path, b: Path) -> bool:
@@ -309,7 +362,7 @@ def _same_file(a: Path, b: Path) -> bool:
 def _assess_move(p: MoveParams, ctx: ToolContext) -> Assessment:
     source, target = _destination(p, ctx)
     verb = "Rename" if source.parent == target.parent else "Move"
-    return Assessment(Level.ELEVATED, f"{verb} {source.name} to {target.name if verb == 'Rename' else target}", str(source), f"write:{source.parent}", frozenset({WRITE}))
+    return Assessment(Level.ELEVATED, f"{verb} {source.name} to {target.name if verb == 'Rename' else target}", str(source), "" if starts_by_itself(target) else f"write:{source.parent}", frozenset({WRITE}), ask=_later(target))
 
 
 async def file_move(p: MoveParams, ctx: ToolContext) -> ToolResult:
@@ -344,9 +397,11 @@ def _assess_delete(p: PathParams, ctx: ToolContext) -> Assessment:
         raise ToolError(f"{path} does not exist.")
     if any(path == root for root, _ in ctx.app.path_policy.roots()):
         return Assessment(Level.CRITICAL, f"Delete {path}", str(path), deny="An authorized folder itself cannot be deleted by JARVIS.")
+    if final := final_because(path, size_of(path)):
+        raise ToolError(f"{final}, so nobody could bring {path.name} back. JARVIS deletes only what can be recovered. Delete it yourself if you are sure.")
     detail: dict = {"recoverable": "Moved to the Recycle Bin"}
     if path.is_dir():
-        count = sum(len(files) for _, _, files in os.walk(path))
+        count = sum(len(files) for _, _, files in walk(path))
         detail["files_inside"] = count
         summary = f"Delete the folder {path.name} and the {count} files in it"
     else:
@@ -356,16 +411,16 @@ def _assess_delete(p: PathParams, ctx: ToolContext) -> Assessment:
 
 
 async def file_delete(p: PathParams, ctx: ToolContext) -> ToolResult:
-    from send2trash import send2trash
-
     path = ctx.app.path_policy.check(p.path, "write")
     try:
-        await asyncio.to_thread(send2trash, str(path))
-    except Exception as exc:  # the trash can be missing on network drives; never fall back to a hard delete
+        arrived = await asyncio.to_thread(discard, path)
+    except Exception as exc:  # never fall back to a hard delete
         raise ToolError(f"{path.name} could not be moved to the Recycle Bin, so nothing was deleted: {exc}") from exc
     if path.exists():
         raise ToolError(f"{path} is still there after the delete request.")
-    return ToolResult(f"Moved {path.name} to the Recycle Bin", data={"path": str(path)})
+    if not arrived:
+        return ToolResult(f"Deleted {path.name}, but it is not in the Recycle Bin", data={"path": str(path), "recoverable": False})
+    return ToolResult(f"Moved {path.name} to the Recycle Bin", data={"path": str(path), "recoverable": True})
 
 
 _GROUPS = {
@@ -432,10 +487,20 @@ def _find_change(p: UndoParams, ctx: ToolContext) -> dict:
     return change
 
 
+def _changed_since(change: dict) -> str:
+    """The first file whose content is no longer what JARVIS left there."""
+    for entry in change["entries"]:
+        if entry.get("after") and os.path.isfile(entry["path"]) and _content_id(Path(entry["path"])) != entry["after"]:
+            return entry["path"]
+    return ""
+
+
 def _assess_undo(p: UndoParams, ctx: ToolContext) -> Assessment:
     change = _find_change(p, ctx)
     first = change["entries"][0]
     target = first.get("path") or first.get("to") or ""
+    if edited := _changed_since(change):
+        raise ToolError(f"{Path(edited).name} was changed after JARVIS wrote it. Undoing would lose that, so nothing was done.")
     return Assessment(Level.ELEVATED, f"Undo the last {change['kind']} ({len(change['entries'])} item{'s' if len(change['entries']) > 1 else ''})", target, effects=frozenset({WRITE}), detail={"change": dumps(change["entries"][:50])})
 
 
@@ -445,6 +510,8 @@ async def file_undo(p: UndoParams, ctx: ToolContext) -> ToolResult:
 
     def work() -> int:
         done = 0
+        if edited := _changed_since(change):
+            raise ToolError(f"{Path(edited).name} was changed after JARVIS wrote it. Undoing would lose that, so nothing was done.")
         for entry in reversed(change["entries"]):
             if "to" in entry:
                 source, target = policy.check(entry["to"], "write"), policy.check(entry["from"], "write")
@@ -463,9 +530,9 @@ async def file_undo(p: UndoParams, ctx: ToolContext) -> ToolResult:
                 if entry["copy"]:
                     shutil.copy2(entry["copy"], path)
                 elif path.exists():
-                    from send2trash import send2trash
-
-                    send2trash(str(path))
+                    if final := final_because(path, size_of(path)):
+                        raise ToolError(f"{final}, so {path.name} was not deleted. Do it yourself if you are sure.")
+                    discard(path)
                 done += 1
         return done
 

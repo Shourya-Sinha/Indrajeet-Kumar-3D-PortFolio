@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
 
-from ..core.db import dumps, new_id
+from ..core.db import dumps, in_every_text, new_id
 from ..security.levels import Assessment, Level, PolicyDenied
 from ..security.permissions import Requester, digest_of
 from ..security.untrusted import warning_signs
@@ -107,10 +107,10 @@ class ToolExecutor:
         except (PolicyDenied, ToolError) as exc:
             return self._refuse(call_id, tool_id, who, "denied" if isinstance(exc, PolicyDenied) else "failed", str(exc), started, tool)
 
-        shown_args = clean_args if tool.audit == "full" else {k: f"<{type(v).__name__}, {len(str(v))} characters>" for k, v in clean_args.items()}
+        shown_args = in_every_text(app.secrets.redact, clean_args) if tool.audit == "full" else {k: f"<{type(v).__name__}, {len(str(v))} characters>" for k, v in clean_args.items()}
         record = {
             "id": call_id, "run_id": who.run_id, "tool": tool_id, "actor": who.actor, "level": int(assessment.level), "status": "waiting",
-            "summary": assessment.summary, "target": app.secrets.redact(assessment.target), "args": app.secrets.redact(dumps(shown_args))[:20000],
+            "summary": app.secrets.redact(assessment.summary), "target": app.secrets.redact(assessment.target), "args": dumps(shown_args)[:20000],
             "result": None, "error": None, "approval_id": None, "started_at": started, "duration_ms": None,
         }  # fmt: skip
         app.db.insert("tool_calls", record)
@@ -211,7 +211,7 @@ class ToolExecutor:
             app.bus.publish("security.warning", run_id=who.run_id, call_id=call_id, source=result.untrusted, signs=signs)
         summary = app.secrets.redact(result.summary)
         app.db.update(
-            "tool_calls", call_id, status=status, summary=a.summary if status == "ok" else f"{a.summary}: {summary}"[:500],
+            "tool_calls", call_id, status=status, summary=app.secrets.redact(a.summary if status == "ok" else f"{a.summary}: {summary}")[:500],
             result=app.secrets.redact(result.content)[:20000] if not (tool and tool.audit == "summary") else summary,
             error=None if result.ok else summary, duration_ms=duration,
         )  # fmt: skip

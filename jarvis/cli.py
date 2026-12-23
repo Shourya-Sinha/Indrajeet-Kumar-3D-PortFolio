@@ -119,6 +119,7 @@ def start(args: argparse.Namespace) -> int:
     from .runtime import Jarvis
 
     _logging(paths, args.verbose)
+    os.chdir(paths.home)  # Windows looks for programs in the current folder first, and that could be a downloaded one
     jarvis = Jarvis(paths.home)
     for handler in logging.getLogger().handlers:
         handler.addFilter(_Redacting(jarvis.secrets.redact))

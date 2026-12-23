@@ -23,6 +23,7 @@ from ..agents.definitions import AGENTS
 from ..config.settings import ROLES, Settings
 from ..core.db import new_id
 from ..memory import backup
+from ..research.service import SEARCH_KEYS
 from ..seclab.service import STATEMENT
 from ..tools.base import ToolError, ToolResult
 from ..tools.files import SKIP_DIRS
@@ -31,7 +32,6 @@ if TYPE_CHECKING:
     from ..runtime import Jarvis
     from .auth import Sessions
 
-SECRET_NAMES = ("search:tavily", "search:brave")
 # Changed only by their own controls, which check more than a settings form can.
 MANAGED = {"providers", "models", "roles", "version"}
 
@@ -243,15 +243,7 @@ def build(app: Jarvis, sessions: Sessions, shutdown: asyncio.Event) -> APIRouter
 
     @r.delete("/conversations/{conversation_id}")
     async def forget_conversation(conversation_id: str) -> dict[str, bool]:
-        for run in [x.id for x in app.orchestrator.runs.values() if x.conversation_id == conversation_id]:
-            app.orchestrator.cancel(run)
-        for memory in app.memory.list("summary", conversation_id):
-            app.memory.delete(memory["id"])
-        db.execute("DELETE FROM messages WHERE conversation_id=?", (conversation_id,))
-        db.execute("DELETE FROM conversations WHERE id=?", (conversation_id,))
-        if app.orchestrator.current == conversation_id:
-            app.orchestrator.current = None
-        app.audit.log("memory", "conversation deleted", actor="owner", target=conversation_id)
+        await app.orchestrator.forget(conversation_id)
         return {"ok": True}
 
     # -- permissions ---------------------------------------------------------------------------------
@@ -321,7 +313,7 @@ def build(app: Jarvis, sessions: Sessions, shutdown: asyncio.Event) -> APIRouter
     # -- settings --------------------------------------------------------------------------------------
     @r.get("/settings")
     async def settings() -> dict[str, Any]:
-        return {"values": app.settings.current.model_dump(mode="json", exclude=MANAGED), "schema": Settings.model_json_schema(), "secrets": {n: app.secrets.has(n) for n in SECRET_NAMES}, "home": str(app.paths.home), "store": app.secrets.backend_name, "recovered": app.settings.recovered_from or ""}
+        return {"values": app.settings.current.model_dump(mode="json", exclude=MANAGED), "schema": Settings.model_json_schema(), "secrets": {n: app.secrets.has(n) for n in SEARCH_KEYS}, "home": str(app.paths.home), "store": app.secrets.backend_name, "recovered": app.settings.recovered_from or ""}
 
     @r.patch("/settings")
     async def change_settings(patch: dict[str, Any]) -> dict[str, Any]:
@@ -341,7 +333,7 @@ def build(app: Jarvis, sessions: Sessions, shutdown: asyncio.Event) -> APIRouter
 
     @r.put("/secrets/{name}")
     async def set_secret(name: str, body: Secret) -> dict[str, bool]:
-        if name not in SECRET_NAMES:
+        if name not in SEARCH_KEYS:
             raise KeyError("There is no such key.")
         app.secrets.set(name, body.value.strip())
         app.audit.log("settings", "key saved", actor="owner", target=name)
@@ -349,7 +341,7 @@ def build(app: Jarvis, sessions: Sessions, shutdown: asyncio.Event) -> APIRouter
 
     @r.delete("/secrets/{name}")
     async def drop_secret(name: str) -> dict[str, bool]:
-        if name not in SECRET_NAMES:
+        if name not in SEARCH_KEYS:
             raise KeyError("There is no such key.")
         app.secrets.delete(name)
         app.audit.log("settings", "key deleted", actor="owner", target=name)

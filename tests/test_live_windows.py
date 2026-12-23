@@ -231,7 +231,56 @@ class TestSystem:
         approve(True)
         (app.work / "old.txt").write_text("x")
         result = await app.executor.execute("file_delete", {"path": "old.txt"}, Requester("agent:file", run_id="live"))
-        assert result.ok and not (app.work / "old.txt").exists(), result.summary
+        assert result.ok and not (app.work / "old.txt").exists() and result.data["recoverable"], result.summary
+
+    async def test_nothing_is_deleted_for_good(self, app, approve):
+        """With the bin switched off for a drive, Windows deletes for good and says nothing."""
+        import ctypes
+        import winreg
+
+        from jarvis.core.trash import _BIN, _drive, final_because
+
+        approve(True)
+        keep = app.work / "keep.txt"
+        keep.write_text("x")
+        assert final_because(keep, 1) == "" and "larger" in final_because(keep, 1 << 50)
+        name = ctypes.create_unicode_buffer(80)
+        assert ctypes.WinDLL("kernel32").GetVolumeNameForVolumeMountPointW(_drive(keep), name, 80)
+        place = rf"{_BIN}\{name.value.partition('Volume')[2].strip(chr(92))}"
+        with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, place, 0, winreg.KEY_ALL_ACCESS) as key:
+            try:
+                before = winreg.QueryValueEx(key, "NukeOnDelete")[0]
+            except OSError:
+                before = 0
+            winreg.SetValueEx(key, "NukeOnDelete", 0, winreg.REG_DWORD, 1)
+            try:
+                result = await app.executor.execute("file_delete", {"path": "keep.txt"}, Requester("agent:file", run_id="live"))
+            finally:
+                winreg.SetValueEx(key, "NukeOnDelete", 0, winreg.REG_DWORD, before)
+        assert not result.ok and "switched off" in result.summary and keep.exists()
+
+    async def test_a_search_does_not_follow_a_junction(self, app, tmp_path):
+        """A folder that leads somewhere else. Everybody may make one, without extra rights."""
+        (tmp_path / "private").mkdir()
+        (tmp_path / "private" / "diary.txt").write_text("budget secret")
+        (app.work / "budget.txt").write_text("budget here")
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(app.work / "way out"), str(tmp_path / "private")], check=True, capture_output=True)
+        who = Requester("agent:file", run_id="live")
+        for where, query in (("content", "budget"), ("name", "diary"), ("name", "budget")):
+            found = await app.executor.execute("file_search", {"query": query, "where": where}, who)
+            assert [Path(h["path"]).name for h in found.data["hits"]] == ([] if query == "diary" else ["budget.txt"])
+        assert not (await app.executor.execute("file_read", {"path": "way out/diary.txt"}, who)).ok
+
+    async def test_any_console_window_counts_as_a_terminal(self, app, use, tmp_path):
+        """What is typed there goes to a program that reads commands, whatever its name is."""
+        script = tmp_path / "ask.py"
+        script.write_text("import ctypes, time\nctypes.windll.kernel32.SetConsoleTitleW('Jarvis Console Test')\ntime.sleep(60)\n")
+        process = subprocess.Popen(["conhost.exe", sys.executable, str(script)], creationflags=subprocess.CREATE_NEW_CONSOLE)
+        try:
+            found = await window(app, "Jarvis Console Test")
+            assert found.console and await app.desktop.run(app.desktop.is_terminal, found), found
+        finally:
+            process.kill()
 
     def test_credential_store(self, tmp_path):
         from jarvis.config.secrets import SecretStore

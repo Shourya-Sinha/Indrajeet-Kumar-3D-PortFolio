@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import ipaddress
+import re
 import socket
 from urllib.parse import urlsplit
 
 from .levels import PolicyDenied
+
+_NAT64 = ipaddress.ip_network("64:ff9b::/96")
 
 
 def origin_of(url: str) -> str:
@@ -23,8 +26,10 @@ def is_public_ip(ip: str) -> bool:
         addr = ipaddress.ip_address(ip.split("%")[0])
     except ValueError:
         return False
-    mapped = getattr(addr, "ipv4_mapped", None)
-    return (mapped or addr).is_global and not addr.is_multicast
+    inner = addr
+    if addr.version == 6:  # an IPv4 address in one of its IPv6 spellings
+        inner = addr.ipv4_mapped or addr.sixtofour or (ipaddress.IPv4Address(int(addr) & 0xFFFFFFFF) if addr in _NAT64 else addr)
+    return inner.is_global and not addr.is_multicast and not inner.is_multicast
 
 
 def is_local_address(url: str) -> bool:
@@ -42,7 +47,9 @@ class UrlPolicy:
         self.own_port = own_port
 
     def parse(self, url: str) -> str:
-        text = url.strip()
+        text = url.strip().replace(" ", "%20")
+        if re.search(r"[\x00-\x20\x7f\\]", text):  # browsers and other programs read these in different ways
+            raise PolicyDenied(f"{url[:80]!r} is not a clean web address.")
         if "://" not in text:
             text = "https://" + text
         try:

@@ -65,7 +65,6 @@ class Orchestrator:
         self._recent: tuple[str, str, str, float] = ("", "", "", 0.0)
         self.current: str | None = None  # the conversation open on the screen; spoken requests continue it
         app.estop.on_trigger(self._on_estop)
-        app.db.execute("UPDATE runs SET status='interrupted', error='JARVIS was closed while this ran' WHERE status IN ('running','queued')")
 
     def _on_settings(self, _settings: object, changed: set[str]) -> None:
         if "performance" in changed and self._app.loop and self._app.loop.is_running():
@@ -141,6 +140,32 @@ class Orchestrator:
         self._app.bus.publish("conversation.created", id=new)
         return new
 
+    async def forget(self, conversation_id: str) -> None:
+        """Deletes what was said and what the tools returned. Which actions ran stays in the activity log."""
+        app = self._app
+        running = [r for r in self.runs.values() if r.conversation_id == conversation_id and r.task]
+        for run in running:
+            self.cancel(run.id)
+        if running:
+            await asyncio.wait([r.task for r in running if r.task], timeout=5)
+        for memory in app.memory.list("summary", conversation_id):
+            app.memory.delete(memory["id"])
+        its_runs = "SELECT id FROM runs WHERE conversation_id=?"
+        with app.db.tx() as conn:
+            conn.execute(f"UPDATE tool_calls SET args='{{}}', result=NULL, error=NULL WHERE run_id IN ({its_runs})", (conversation_id,))
+            conn.execute(f"UPDATE approvals SET detail='{{}}' WHERE run_id IN ({its_runs})", (conversation_id,))
+            conn.execute("UPDATE runs SET text='(deleted)', error=NULL WHERE conversation_id=?", (conversation_id,))
+            conn.execute("DELETE FROM conversations WHERE id=?", (conversation_id,))  # its messages go with it
+            conn.execute("DELETE FROM kv WHERE key=?", (f"summary:{conversation_id}",))
+        self._turns.pop(conversation_id, None)
+        if self.current == conversation_id:
+            self.current = None
+        app.audit.log("memory", "conversation deleted", actor="owner", target=conversation_id)
+
+    def _summary_marks(self, conversation_id: str) -> dict[str, bool]:
+        """What the summary was made of. It keeps the marks of the messages it replaced."""
+        return {"private": False, "tainted": False, **(self._app.db.kv_get(f"summary:{conversation_id}") or {})}
+
     def _history(self, run: RunState) -> list[Message]:
         """Recent turns, newest last, within a small budget. Older ones are in the summary."""
         convo = self._app.db.one("SELECT * FROM conversations WHERE id=?", (run.conversation_id,)) or {}
@@ -160,7 +185,9 @@ class Orchestrator:
             out.append(Message(row["role"], row["content"], private=meta.get("private", "")))
         out.reverse()
         if convo.get("summary"):
-            private = "earlier conversation" if self._app.db.kv_get(f"summary_private:{run.conversation_id}") else ""
+            marks = self._summary_marks(run.conversation_id)
+            private = "earlier conversation" if marks["private"] else ""
+            run.who.tainted = run.who.tainted or marks["tainted"]
             out.insert(0, Message("system", f"Summary of the conversation so far: {convo['summary']}", private=private))
         return out
 
@@ -276,21 +303,24 @@ class Orchestrator:
 
     async def _direct(self, run: RunState, intent: Intent) -> None:
         """Commands the rules understood. Permissions apply exactly as for any other call."""
-        replies = []
+        replies, outside = [], False
         run.scratch["run"] = run
         for step in intent.steps:
             run.tool_calls += 1
             result = await self._app.executor.execute(step.tool, step.args, run.who, scratch=run.scratch)
             if result.private:
                 run.private.add(result.private)
+            outside = outside or bool(result.untrusted)
             if not result.ok:
                 replies.append(result.summary)
                 run.error = " ".join(replies)
-                return
+                break
             detail = result.content if step.tool in ("system_status", "screen_look", "file_search", "terminal_run", "project_test", "process_list", "window_list", "network_info", "weather", "internet_speed") else ""
             reply = phrases.reply_for(step.tool, step.args, result.data, result.summary, intent.language)
             replies.append(detail if detail and run.source != "voice" else reply if step.tool != "screen_look" else result.content)
-        run.answer = " ".join(replies) if len(replies) < 3 else "\n".join(replies)
+        else:
+            run.answer = " ".join(replies) if len(replies) < 3 else "\n".join(replies)
+        run.who.tainted = run.who.tainted or outside  # the steps were the owner's words, but a later request reads what they returned
 
     async def _think(self, run: RunState, intent: Intent) -> None:
         if not intent.confident:
@@ -344,7 +374,8 @@ class Orchestrator:
         if sum(estimate_tokens(r["content"]) for r in rows) < HISTORY_TOKENS * 1.6 or len(rows) < 8:
             return
         old = rows[:-6]
-        private = any(json.loads(r["meta"]).get("private") for r in old) or bool(app.db.kv_get(f"summary_private:{run.conversation_id}"))
+        marks = {k: v or any(json.loads(r["meta"]).get(k) for r in old) for k, v in self._summary_marks(run.conversation_id).items()}
+        private = marks["private"]
         text = "\n".join(f"{r['role']}: {r['content'][:1500]}" for r in old)
         prompt = f"Summarize this conversation in at most 150 words. Keep decisions, names, file paths and open tasks. Earlier summary: {convo['summary'] or 'none'}\n\n{text}"
         # Background work never interrupts the owner with an approval, so private text stays on local models.
@@ -355,7 +386,7 @@ class Orchestrator:
             return
         if summary:
             app.db.update("conversations", run.conversation_id, summary=summary, summarized_through=old[-1]["created_at"])
-            app.db.kv_set(f"summary_private:{run.conversation_id}", private)
+            app.db.kv_set(f"summary:{run.conversation_id}", marks)
             for memory_row in app.memory.list("summary", run.conversation_id):
                 app.memory.delete(memory_row["id"])
             app.memory.add("summary", summary, title=convo["title"], scope=run.conversation_id, source="agent:memory", sensitive=private)

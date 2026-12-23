@@ -9,7 +9,7 @@ from typing import Any
 from pydantic import Field, model_validator
 
 from ..automation.when import describe, duration, split_schedule
-from ..security.levels import WRITE, Assessment, Level
+from ..security.levels import EXEC, WRITE, Assessment, Level
 from .base import NoParams, Params, Tool, ToolContext, ToolError, ToolResult
 
 
@@ -126,7 +126,7 @@ async def workflow_list(_p: NoParams, ctx: ToolContext) -> ToolResult:
 
 def _assess_run(p: RunParams, ctx: ToolContext) -> Assessment:
     workflow = ctx.app.automation.find(p.workflow)
-    return Assessment(Level.NORMAL, f"Run the workflow '{workflow['name']}'", workflow["id"])
+    return Assessment(Level.NORMAL, f"Run the workflow '{workflow['name']}'", workflow["id"], f"workflow:{workflow['id']}", frozenset({EXEC}))
 
 
 async def workflow_run(p: RunParams, ctx: ToolContext) -> ToolResult:
@@ -163,7 +163,7 @@ async def workflow_update(p: UpdateParams, ctx: ToolContext) -> ToolResult:
     workflow = automation.find(p.workflow)
     if p.when or p.name:
         trigger = {**_when(p.when), **({"phrase": workflow["trigger"]["phrase"]} if workflow["trigger"].get("phrase") else {})} if p.when else workflow["trigger"]
-        workflow = await automation.save(p.name or workflow["name"], workflow["steps"], trigger, workflow_id=workflow["id"], approve=bool(workflow["preapproved"]), enabled=workflow["enabled"], description=workflow["description"])
+        workflow = await automation.save(p.name or workflow["name"], workflow["steps"], trigger, workflow_id=workflow["id"], approve=None, enabled=workflow["enabled"], description=workflow["description"])
     if p.enabled is not None:
         workflow = automation.enable(workflow["id"], p.enabled)
     return ToolResult(f"'{workflow['name']}' now runs {workflow['when']}" if workflow["enabled"] else f"'{workflow['name']}' is switched off", data={"workflow": workflow["id"]})

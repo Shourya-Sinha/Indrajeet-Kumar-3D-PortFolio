@@ -62,7 +62,7 @@ def core(tmp_path):
     bus = EventBus()
     audit = AuditLog(db, bus, secrets.redact)
     estop = EmergencyStop(bus, audit)
-    engine = PermissionEngine(lambda: settings.current, db, bus, audit, estop)
+    engine = PermissionEngine(lambda: settings.current, db, bus, audit, estop, secrets.redact)
     yield SimpleNamespace(paths=paths, settings=settings, secrets=secrets, db=db, bus=bus, audit=audit, estop=estop, permissions=engine)
     db.close()
 

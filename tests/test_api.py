@@ -7,6 +7,7 @@ import socket
 import subprocess
 import sys
 import time
+from pathlib import Path
 from types import SimpleNamespace
 
 import httpx
@@ -137,6 +138,32 @@ class TestOtherWebsites:
         async with httpx.AsyncClient(base_url=panel.base) as http:
             for path in ("/../pyproject.toml", "/%2e%2e/cli.py", "/..%5c..%5cpyproject.toml"):
                 assert "jarvis-desktop" not in (await http.get(path)).text
+
+    async def test_a_website_cannot_make_the_server_look_at_other_places(self, panel, monkeypatch):
+        """No pairing is needed for these addresses. On Windows, only looking at a network folder signs in to its server."""
+        looked = []
+        for name in ("resolve", "is_file", "exists", "stat"):
+            real = getattr(Path, name)
+            monkeypatch.setattr(Path, name, lambda self, *a, _real=real, **kw: (looked.append(str(self)), _real(self, *a, **kw))[1])
+        async with httpx.AsyncClient(base_url=panel.base) as http:
+            for path in ("/%5C%5Cevil.example%5Cshare%5Cx", "//evil.example/share/x", "/%2F%2Fevil.example/share", "/C:/Windows/win.ini", "/C%3A%5CWindows%5Cwin.ini", "/a/..%2F..%2Fx", "/%5C%5C%3F%5CUNC%5Cevil.example%5Cs", "/.%2Fcli.py"):
+                assert (await http.get(path)).status_code == 200  # the start page
+        assert not [p for p in looked if "evil" in p or "Windows" in p or ".." in p]
+
+    async def test_a_browser_that_was_signed_out_hears_nothing_more(self, app, panel):
+        other = (await ok(await panel.bare.post("/session", json={"code": panel.sessions.new_code(), "label": "phone"})))["token"]
+        async with live(panel) as mine, live(panel) as theirs:
+            await mine.send(json.dumps({"type": "auth", "token": panel.token}))
+            await theirs.send(json.dumps({"type": "auth", "token": other}))
+            await until(mine, "ready"), await until(theirs, "ready")
+            panel.sessions.end_others(panel.token)
+            async with asyncio.timeout(5):
+                with pytest.raises(websockets.exceptions.ConnectionClosed) as closed:
+                    while True:
+                        await theirs.recv()
+            assert closed.value.rcvd.code == 4401
+            app.notify("Test", "still here", speak=False)
+            assert (await until(mine, "notification"))["data"]["text"] == "still here"
 
 
 class TestRequests:
@@ -309,7 +336,17 @@ class TestPages:
         app.memory.add("fact", "after the backup")
         await ok(await panel.http.post(f"/backups/{name}/restore"))
         assert [m["content"] for m in app.memory.list("fact")] == ["before the backup"]
-        assert (await panel.http.get("/boot")).status_code == 200  # the session is part of the backup, so the panel stays paired
+        assert (await panel.http.get("/boot")).status_code == 200
+
+    async def test_a_backup_brings_back_no_browser_that_was_signed_out(self, app, panel):
+        other = (await ok(await panel.bare.post("/session", json={"code": panel.sessions.new_code(), "label": "lost phone"})))["token"]
+        app.db.insert("runs", {"id": "then", "status": "running", "created_at": 1})
+        name = (await ok(await panel.http.post("/backups")))["name"]
+        panel.sessions.end(other)
+        newer = (await ok(await panel.bare.post("/session", json={"code": panel.sessions.new_code(), "label": "new phone"})))["token"]
+        await ok(await panel.http.post(f"/backups/{name}/restore"))
+        assert panel.sessions.check(other) is None and panel.sessions.check(newer) and panel.sessions.check(panel.token)
+        assert app.db.scalar("SELECT status FROM runs WHERE id='then'") == "interrupted"
 
     async def test_coding_page(self, app, panel):
         root = app.work / "shop"

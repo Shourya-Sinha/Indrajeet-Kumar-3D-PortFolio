@@ -48,6 +48,11 @@ def restore(app: Jarvis, name: str) -> None:
             shutil.copyfileobj(src, dst)
         settings = json.loads(archive.read("settings.json"))
         create(app)
+        paired = app.db.query("SELECT * FROM sessions")
         app.db.restore_from(Path(tmp) / "jarvis.db")
+        app.db.execute("DELETE FROM sessions")  # a browser that was signed out since then stays signed out
+        for browser in paired:
+            app.db.insert("sessions", browser)
+        app.db.nothing_runs()
         app.settings.replace(settings)
     app.audit.log("system", "backup restored", actor="owner", target=source.name)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import sqlite3
 import sys
 import time
 from pathlib import Path
@@ -29,7 +30,7 @@ from .memory.store import MemoryStore
 from .providers.manager import ModelManager
 from .providers.router import ModelRouter
 from .research.browser import Browser
-from .research.service import Research
+from .research.service import SEARCH_KEYS, Research
 from .seclab.service import SecurityLab
 from .security.paths import PathPolicy
 from .security.permissions import PermissionEngine, Requester
@@ -66,7 +67,7 @@ class Jarvis:
         self.estop = EmergencyStop(self.bus, self.audit)
         self.processes = ProcessRunner()
         self.estop.on_trigger(self.processes.kill_all)
-        self.permissions = PermissionEngine(lambda: self.settings.current, self.db, self.bus, self.audit, self.estop)
+        self.permissions = PermissionEngine(lambda: self.settings.current, self.db, self.bus, self.audit, self.estop, self.secrets.redact)
         self.path_policy = PathPolicy(lambda: self.settings.current, self.paths.home)
         self.url_policy = UrlPolicy(self.settings.current.server.port)
         self.hardware: dict[str, Any] = hardware.detect() if detect_hardware else {}
@@ -151,16 +152,21 @@ class Jarvis:
     async def _upkeep(self) -> None:
         """Hourly housekeeping: retention, expired captures, old logs."""
         while True:
-            self.memory.apply_retention()
-            cutoff = time.time() - self.settings.current.retention.captures_minutes * 60
-            for capture in self.paths.captures.iterdir():
-                if capture.stat().st_mtime < cutoff:
-                    capture.unlink(missing_ok=True)
+            try:
+                self.memory.apply_retention()
+                cutoff = time.time() - self.settings.current.retention.captures_minutes * 60
+                for capture in self.paths.captures.iterdir():
+                    if capture.stat().st_mtime < cutoff:
+                        capture.unlink(missing_ok=True)
+            except (OSError, sqlite3.Error) as exc:  # a file in use must not end the housekeeping for good
+                log.warning("housekeeping was not finished: %s", exc)
             await asyncio.sleep(3600 if self.settings.current.retention.captures_minutes >= 60 else 300)
 
     async def start(self) -> None:
         self.loop = asyncio.get_running_loop()
         self.bus.bind(self.loop)
+        self.db.nothing_runs()
+        await asyncio.to_thread(self.secrets.learn, [*(f"provider:{p.id}" for p in self.settings.current.providers), *SEARCH_KEYS])
         if sys.platform == "win32":
             from .desktop.windows import make_dpi_aware
 

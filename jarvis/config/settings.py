@@ -143,9 +143,10 @@ class Files(Section):
     max_read_kb: int = Field(512, ge=1, le=20_000)
     deny_patterns: list[str] = Field(
         default_factory=lambda: [
-            ".env", ".env.*", "*.pem", "*.key", "*.pfx", "*.p12", "*.kdbx", "id_rsa*", "id_ed25519*",
-            ".ssh/*", ".aws/*", ".gnupg/*", ".git/config", ".git-credentials", ".netrc", ".npmrc", ".pypirc",
-            "Login Data", "Cookies", "logins.json", "key4.db",
+            ".env", ".env.*", "!.env.example", "!.env.sample", "!.env.template", "*.pem", "*.key", "*.pfx", "*.p12", "*.p8", "*.ppk", "*.jks", "*.keystore", "*.kdbx", "*.ovpn",
+            "id_rsa*", "id_dsa*", "id_ecdsa*", "id_ed25519*", ".ssh/*", ".aws/*", ".azure/*", ".gnupg/*", ".kube/config", ".docker/config.json", "gcloud/*credentials*", ".config/gh/hosts.yml",
+            "client_secret*.json", "service-account*.json", ".git/config", ".git-credentials", ".netrc", ".npmrc", ".pypirc", ".pgpass", ".htpasswd", "wallet.dat",
+            "*password*.txt", "*password*.csv", "*password*.xls*", "*password*.docx", "Login Data*", "Web Data*", "Local State", "Cookies", "cookies.sqlite", "logins.json", "key4.db",
         ]
     )
 
@@ -162,7 +163,7 @@ class Desktop(Section):
     hands_off: list[str] = Field(
         default_factory=lambda: [
             "keepass", "keepassxc", "1password", "bitwarden", "lastpass", "dashlane", "consent",
-            "credentialuibroker", "securityhealthhost", "mmc", "regedit", "logonui",
+            "credentialuibroker", "securityhealthhost", "sechealthui", "mmc", "regedit", "logonui",
         ]
     )
     snapshot_max_age_s: float = Field(20.0, ge=1, le=300)

@@ -11,6 +11,7 @@ import json
 import os
 import re
 import threading
+from collections.abc import Iterable
 from pathlib import Path
 
 from cryptography.fernet import Fernet, InvalidToken
@@ -91,7 +92,8 @@ class _FileVault:
 TOKEN_PATTERNS = [
     re.compile(p)
     for p in (
-        r"\b(?:sk|rk|pk)-(?:[A-Za-z0-9]+-)*[A-Za-z0-9_-]{20,}",
+        r"\b(?:sk|rk|pk|csk|xai|tvly|nvapi|glpat)-(?:[A-Za-z0-9]+-)*[A-Za-z0-9_-]{20,}",
+        r"\b(?:sk|rk)_live_[A-Za-z0-9]{20,}",
         r"\bAIza[0-9A-Za-z_-]{30,}",
         r"\bgsk_[A-Za-z0-9]{20,}",
         r"\bgh[pousr]_[A-Za-z0-9]{30,}",
@@ -99,6 +101,8 @@ TOKEN_PATTERNS = [
         r"\bxox[abprs]-[A-Za-z0-9-]{10,}",
         r"\bAKIA[0-9A-Z]{16}\b",
         r"\bhf_[A-Za-z]{30,}",
+        r"\bnpm_[A-Za-z0-9]{36}\b",
+        r"\bpypi-[A-Za-z0-9_-]{50,}",
         r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}",
         r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)",
     )
@@ -131,6 +135,11 @@ class SecretStore:
 
     def has(self, name: str) -> bool:
         return bool(self.get(name))
+
+    def learn(self, names: Iterable[str]) -> None:
+        """Reads these credentials once, so that `redact` knows them before anything is written down."""
+        for name in names:
+            self.get(name)
 
     def set(self, name: str, value: str) -> None:
         value = value.strip()

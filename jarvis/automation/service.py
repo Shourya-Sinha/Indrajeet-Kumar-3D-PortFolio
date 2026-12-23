@@ -44,7 +44,6 @@ class Automation:
         self._wake = asyncio.Event()
         self._last_look = 0.0
         app.estop.on_trigger(self._on_estop)
-        self._db.execute("UPDATE workflow_runs SET status='interrupted', finished_at=? WHERE status='running'", (time.time(),))
 
     # -- reading ------------------------------------------------------------------------------
     def _present(self, row: dict[str, Any]) -> dict[str, Any]:
@@ -136,8 +135,9 @@ class Automation:
     async def _assess(self, tool: Any, params: Any) -> Assessment:
         return await self._app.executor._assess(tool, params, ToolContext(self._app, Requester("automation", "automation"), "check"))
 
-    async def save(self, name: str, steps: list[dict[str, Any]], trigger: dict[str, Any], *, workflow_id: str = "", approve: bool = False, enabled: bool = True, description: str = "") -> dict[str, Any]:
-        """`approve` lets the listed steps run without asking again. Only call it after the owner agreed to them."""
+    async def save(self, name: str, steps: list[dict[str, Any]], trigger: dict[str, Any], *, workflow_id: str = "", approve: bool | None = False, enabled: bool = True, description: str = "") -> dict[str, Any]:
+        """`approve` lets the listed steps run without asking again. Only call it after the owner agreed to them.
+        None keeps what was approved before, as far as those steps still mean the same."""
         name = " ".join(name.split())[:80]
         if not name:
             raise ToolError("The workflow needs a name.")
@@ -146,13 +146,15 @@ class Automation:
             raise ToolError(f"There is already a workflow called '{name}'.")
         self._check_trigger(trigger)
         meaning = await self.check(steps)
+        before = json.loads(self._db.scalar("SELECT preapproved FROM workflows WHERE id=?", (workflow_id,)) or "[]") if approve is None else []
+        kept = {(a["digest"], a["target"]) for a in before}
         now = time.time()
         following = next_time(trigger, datetime.now())
         if trigger["kind"] == "once" and following is None:
             raise ToolError("That time is already over.")
         row = {
             "name": name, "description": description[:500], "steps": dumps(steps), "trigger": dumps(trigger), "enabled": int(enabled), "updated_at": now, "next_run_at": following.timestamp() if following and enabled else None,
-            "preapproved": dumps([{"step": m["step"], "digest": m["digest"], "target": m["target"]} for m in meaning if approve and m["approvable"]]),
+            "preapproved": dumps([{"step": m["step"], "digest": m["digest"], "target": m["target"]} for m in meaning if m["approvable"] and (approve or (m["digest"], m["target"]) in kept)]),
         }  # fmt: skip
         if workflow_id:
             self.get(workflow_id)
@@ -260,7 +262,8 @@ class Automation:
             await asyncio.sleep(min(float(step["wait_s"]), 3600))
             return True, f"Waited {step['wait_s']:g} s"
         if step.get("ask"):
-            return await self._ask(_fill(step["ask"], blanks))
+            # A website can choose the name of a download, so a name filled in is outside content, not the owner's words.
+            return await self._ask(_fill(step["ask"], blanks), outside=bool(re.search(r"\{(?:file|name)\}", step["ask"])))
         args = _fill(step.get("args") or {}, blanks)
         who.preapproved = frozenset()
         tool = self._app.tools.get(step["tool"])
@@ -276,10 +279,11 @@ class Automation:
         result = await self._app.executor.execute(step["tool"], args, who, scratch=scratch)
         return result.ok, result.summary
 
-    async def _ask(self, text: str) -> tuple[bool, str]:
+    async def _ask(self, text: str, *, outside: bool = False) -> tuple[bool, str]:
         """A step in words goes to the agents like any request, and waits for its answer."""
         events = self._app.bus.subscribe("run.finished")
         run = self._app.orchestrator.submit(text, source="automation")
+        run.who.tainted = outside
         try:
             async for event in events:
                 if event.data["run_id"] == run.id:

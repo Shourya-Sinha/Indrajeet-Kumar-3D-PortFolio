@@ -51,6 +51,8 @@ class WindowInfo:
     rect: Rect
     state: Literal["normal", "minimized", "maximized"] = "normal"
     elevated: bool = False  # runs with more rights than JARVIS, so Windows blocks input to it
+    console: bool = False  # a text window, where what is typed goes to a shell or another program
+    solid: bool = True  # False when windows behind it may show through
 
     @property
     def app(self) -> str:
@@ -72,6 +74,7 @@ class Element:
     checked: bool | None = None
     ref: str = ""
     native: Any = field(default=None, repr=False)  # the live object, or None for text found by OCR
+    shell: bool = False  # on the taskbar or the desktop, not in a window
 
     def label(self) -> str:
         return f'"{self.name}"' if self.name else f"the {self.role}"

@@ -28,7 +28,14 @@ if TYPE_CHECKING:
 T = TypeVar("T")
 UI_TITLE = "JARVIS Control Center"  # also the title of the web page in ui/index.html
 CLICKABLE = {"button", "link", "menu item", "tab", "checkbox", "radio button", "list item", "tree item", "combo box", "text field", "row", "slider", "spinner", "column header"}
-TERMINALS = {"windowsterminal", "cmd", "powershell", "pwsh", "conhost", "openconsole", "mintty", "wt", "alacritty", "wezterm-gui", "putty", "bash", "wsl"}
+TERMINALS = {
+    "windowsterminal", "cmd", "powershell", "pwsh", "conhost", "openconsole", "mintty", "wt", "alacritty", "wezterm-gui", "putty", "kitty", "bash", "git-bash", "wsl", "ubuntu", "debian",
+    "conemu", "conemu64", "hyper", "tabby", "mobaxterm", "termius", "securecrt", "warp", "powershell_ise",
+}  # fmt: skip
+# Not terminals, but Enter runs a line there just the same: the search of the Start menu, and quick launchers.
+LAUNCHERS = {"searchhost", "searchapp", "searchui", "startmenuexperiencehost", "powertoys.powerlauncher", "microsoft.cmdpal.ui", "flow.launcher", "wox"}
+# Keys that run nothing in a terminal. All others ask there first: Enter has more than one spelling, and a paste can bring its own.
+QUIET_KEYS = {"up", "down", "left", "right", "home", "end", "pageup", "pagedown", "escape", "backspace", "delete", "tab", "ctrl+c"}
 KEY_ALIASES = {
     "control": "ctrl", "windows": "win", "return": "enter", "esc": "escape", "del": "delete", "spacebar": "space", "pgup": "pageup", "pgdn": "pagedown", "ins": "insert",
     "page up": "pageup", "page down": "pagedown", "cmd": "win", "option": "alt", "plus": "+", "minus": "-",
@@ -84,6 +91,7 @@ class Desktop:
         self._snapshots: OrderedDict[str, Snapshot] = OrderedDict()
         self._count = 0
         self._last_input = -100.0
+        self._unsent: dict[int, str] = {}  # window -> what JARVIS typed into its command line without pressing Enter
 
     # -- plumbing -----------------------------------------------------------------------------
     def available(self) -> tuple[bool, str]:
@@ -153,11 +161,13 @@ class Desktop:
     def is_own(window: WindowInfo) -> bool:
         return UI_TITLE.casefold() in window.title.casefold()
 
+    def _hands_off(self) -> set[str]:
+        return {h.lower().removesuffix(".exe") for h in self._app.settings.current.desktop.hands_off}
+
     def check_window(self, window: WindowInfo, *, reading: bool = False) -> None:
         if self.is_own(window):
             raise PolicyDenied("JARVIS never operates its own control panel.")
-        blocked = {h.lower().removesuffix(".exe") for h in self._app.settings.current.desktop.hands_off}
-        if window.app in blocked:
+        if window.app in self._hands_off():
             raise PolicyDenied(f"{window.process} is on your hands-off list, so JARVIS does not look at it or touch it.")
         if window.elevated and not reading:
             raise DesktopError(f"{window.process} runs as administrator, and Windows blocks input from JARVIS to it. Do this step yourself.")
@@ -200,6 +210,10 @@ class Desktop:
             raise DesktopError(f"Windows did not let JARVIS bring '{window.title}' to the front. Click on it once and try again.")
 
     # -- looking ------------------------------------------------------------------------------
+    def seen(self, window: WindowInfo) -> Rect:
+        """The part of a window that is on the screen. Pictures show just that, so positions in them count from its corner."""
+        return window.rect.clip(self._b.screen())
+
     def _thumb(self, window: WindowInfo) -> tuple[bytes, tuple[int, int]]:
         image = self._b.capture(window.rect).convert("L")
         image = image.resize((max(1, image.width // 8), max(1, image.height // 8)))
@@ -230,8 +244,8 @@ class Desktop:
             elements += self._b.elements(handle, 80)
         text = "" if recognize == "always" else self._b.visible_text(window.handle, 8000)
         if recognize != "never" and (recognize == "always" or (len(elements) < 6 and len(text) < 40)):
-            lines = self._b.ocr(self._b.capture(window.rect))
-            left, top = window.rect.left, window.rect.top
+            lines = self._b.ocr(self._picture(window.rect))
+            left, top = self.seen(window).left, self.seen(window).top
             found = []
             for line in lines:
                 box = line.box()
@@ -257,7 +271,7 @@ class Desktop:
         if size != snap.thumb_size:
             return False
         width, height = size
-        cx, cy = (x - current.rect.left) // 8, (y - current.rect.top) // 8
+        cx, cy = (x - self.seen(current).left) // 8, (y - self.seen(current).top) // 8
         total = count = 0
         for row in range(max(0, cy - 3), min(height, cy + 4)):
             for col in range(max(0, cx - 8), min(width, cx + 9)):
@@ -271,8 +285,11 @@ class Desktop:
         wanted = fold(name)
         if not wanted:
             raise DesktopError("Say what to click.")
-        for handles in ([window.handle], self._b.popups(window), self._b.shell()):
+        shell = self._b.shell()
+        for handles in ([window.handle], self._b.popups(window), shell):
             pool = [e for h in handles for e in self._b.elements(h, 600)]
+            for element in pool if handles is shell else ():
+                element.shell = True
             scored = [(s, e) for e in pool if (s := match_score(wanted, e, role)) > 0]
             if not scored:
                 continue
@@ -290,13 +307,13 @@ class Desktop:
         return self._find_by_text(name, wanted, window)
 
     def _find_by_text(self, name: str, wanted: str, window: WindowInfo) -> Element:
-        size = len(wanted.split(" "))
+        size, corner = len(wanted.split(" ")), self.seen(window)
         hits: list[Element] = []
-        for line in self._b.ocr(self._b.capture(window.rect)):
+        for line in self._b.ocr(self._picture(window.rect)):
             for start in range(0, len(line.words) - size + 1):
                 if fold(" ".join(w for w, _ in line.words[start : start + size])) == wanted:
                     box = line.box(start, start + size)
-                    hits.append(Element(name, "text", Rect(box.left + window.rect.left, box.top + window.rect.top, box.right + window.rect.left, box.bottom + window.rect.top)))
+                    hits.append(Element(name, "text", Rect(box.left + corner.left, box.top + corner.top, box.right + corner.left, box.bottom + corner.top)))
         if len(hits) == 1:
             return hits[0]
         if not hits:
@@ -325,6 +342,7 @@ class Desktop:
             raise DesktopError(f"{element.label()} is no longer there. Use screen_read again.")
         if not fresh.enabled:
             raise DesktopError(f"{fresh.label()} is greyed out right now.")
+        fresh.shell = element.shell
         return target, fresh
 
     # -- mouse --------------------------------------------------------------------------------
@@ -390,10 +408,13 @@ class Desktop:
             self._b.button(button, False)
             self._last_input = time.monotonic()
 
-    def drag(self, window: WindowInfo, start: tuple[int, int], end: tuple[int, int]) -> None:
+    def drag(self, window: WindowInfo, start: tuple[int, int], end: tuple[int, int], into: int = 0) -> None:
+        """`into` is the process the thing may be dropped into besides the window's own."""
         self.check_window(window)
         self.bring_to_front(window)
         self._front_check(*start, window)
+        if (there := self._b.window_at(*end)) and there.pid != into:
+            self._front_check(*end, window)
         self._glide(*start)
         self._check()
         self._b.button("left", True)
@@ -418,23 +439,42 @@ class Desktop:
             time.sleep(0.02)
 
     # -- keyboard -----------------------------------------------------------------------------
-    def is_terminal(self, window: WindowInfo) -> bool:
-        """Typing here runs commands, so it follows the rules for commands."""
-        if window.app in TERMINALS or (window.app == "explorer" and fold(window.title) in ("run", "रन")):
+    def is_terminal(self, window: WindowInfo, field: Element | None = None) -> bool:
+        """What is typed here can run, so it follows the rules for commands. That includes the Run box and the address
+        bar of the Explorer; of the fields in the Explorer only its search box takes no commands."""
+        if window.console or window.app in TERMINALS or window.app in LAUNCHERS:
             return True
-        focused = self._b.focused()
-        return bool(focused and re.search(r"\bterminal\b", focused.name, re.I))
+        field = field or self._b.focused()
+        name = field.name if field else ""
+        if window.app == "explorer":
+            return not re.search(r"search|खोज", name, re.I)
+        return bool(re.search(r"\bterminal\b", name, re.I))
 
-    def type_text(self, window: WindowInfo, text: str, *, replace: bool = False, submit: bool = False) -> str:
-        """Types into whatever has the focus in the window. Returns the field's text afterwards when it can be read."""
+    def unsent(self, window: WindowInfo) -> str:
+        """What JARVIS typed there since the last Enter. It runs together with whatever comes next."""
+        return self._unsent.get(window.handle, "")
+
+    def _expect_no_terminal(self, window: WindowInfo) -> None:
+        """Where the cursor is shows only once the window is in front, so the first look can be wrong."""
+        if self.is_terminal(window):
+            raise DesktopError(f"The cursor in {window.title} is where commands run. Nothing was typed. Try once more, and JARVIS asks first.")
+
+    def type_text(self, window: WindowInfo, text: str, *, replace: bool = False, submit: bool = False, terminal: bool | None = None) -> str:
+        """Types into whatever has the focus in the window. Returns the field's text afterwards when it can be read.
+        `terminal` is what the owner was told about the place: does a command line get this?"""
         self.check_window(window)
         self.bring_to_front(window)
+        text = text.replace("\r\n", "\n").replace("\r", "\n")
+        if terminal is False and (submit or "\n" in text):
+            self._expect_no_terminal(window)
         field = self._b.focused()
         if field and field.password:
             raise PolicyDenied("This is a password field. Type it yourself; JARVIS never handles passwords.")
         if replace:
             self._combo(["ctrl", "a"])
-        for piece in re.findall(r"\n|\t|[^\n\t]{1,8}", text.replace("\r\n", "\n")):
+        if self.is_terminal(window):
+            self._unsent[window.handle] = "" if submit else (self.unsent(window) + text).rpartition("\n")[2][-5000:]
+        for piece in re.findall(r"\n|\t|[^\n\t]{1,8}", text):
             self._check()
             front = self._b.foreground()
             if front is None or front.pid != window.pid:
@@ -465,35 +505,50 @@ class Desktop:
                 self._b.key(key, False)
             self._last_input = time.monotonic()
 
-    def press(self, window: WindowInfo | None, keys: list[str], times: int = 1) -> None:
+    def press(self, window: WindowInfo | None, keys: list[str], times: int = 1, *, terminal: bool | None = None) -> None:
         if window is not None:
             self.check_window(window)
             self.bring_to_front(window)
+            if terminal is False and "enter" in keys:
+                self._expect_no_terminal(window)
+            if {"enter", "escape"} & set(keys) or keys == ["ctrl", "c"]:
+                self._unsent.pop(window.handle, None)
         for _ in range(times):
+            if window is not None and ((front := self._b.foreground()) is None or front.pid != window.pid):
+                raise DesktopError(f"Another window came to the front, so JARVIS pressed nothing more in {window.title}.")
             self._combo(keys)
             time.sleep(0.03)
 
     # -- other --------------------------------------------------------------------------------
     def capture(self, name: str = "", whole_screen: bool = False) -> tuple[Any, str]:
         """(picture, what it shows). Windows on the hands-off list are blacked out."""
-        blocked = {h.lower().removesuffix(".exe") for h in self._app.settings.current.desktop.hands_off}
         if whole_screen:
-            image, origin, label = self._b.capture(None), self._b.screen(), "the whole screen"
-        else:
-            window = self.target(name)
-            self.check_window(window, reading=True)
-            if name and window.state == "minimized":
-                raise DesktopError(f"'{window.title}' is minimized.")
-            if name:
-                self.bring_to_front(window)
-                time.sleep(0.15)
-            image, origin, label = self._b.capture(window.rect), window.rect, window.title
-        for window in self._b.windows():
-            if window.app in blocked and window.state != "minimized":
-                area = window.rect.clip(origin)
-                if area.width > 0 and area.height > 0:
-                    image.paste((0, 0, 0), (area.left - origin.left, area.top - origin.top, area.right - origin.left, area.bottom - origin.top))
-        return image, label
+            return self._picture(None), "the whole screen"
+        window = self.target(name)
+        self.check_window(window, reading=True)
+        if name and window.state == "minimized":
+            raise DesktopError(f"'{window.title}' is minimized.")
+        if name:
+            self.bring_to_front(window)
+            time.sleep(0.15)
+        return self._picture(window.rect), window.title
+
+    def _picture(self, rect: Rect | None) -> Any:
+        """Part of the screen as the owner sees it, with every visible piece of a hands-off program painted black."""
+        blocked, screen = self._hands_off(), self._b.screen()
+        image, origin = self._b.capture(rect), rect.clip(screen) if rect else screen
+        windows = [w for w in self._b.windows() if w.state != "minimized"]
+        if any(w.app in blocked for w in windows):
+            from PIL import Image, ImageDraw
+
+            cover = Image.new("1", image.size)
+            draw = ImageDraw.Draw(cover)
+            for w in reversed(windows):  # from back to front, so that what lies in front counts
+                area = w.rect.clip(origin)
+                if area.width > 0 and area.height > 0 and (w.app in blocked or w.solid):
+                    draw.rectangle((area.left - origin.left, area.top - origin.top, area.right - origin.left - 1, area.bottom - origin.top - 1), fill=int(w.app in blocked))
+            image.paste((0, 0, 0), (0, 0), cover)
+        return image
 
     def state(self) -> dict[str, Any]:
         front = self._b.foreground()

@@ -11,10 +11,11 @@ from typing import Any, Literal
 
 from ..config.settings import Settings
 from ..core.audit import AuditLog
-from ..core.db import Database, dumps, new_id
+from ..core.db import Database, dumps, in_every_text, new_id
 from ..core.estop import EmergencyStop
 from ..core.events import EventBus
 from .levels import EGRESS, EXEC, INPUT, LEVEL_NAMES, Assessment, Level
+from .untrusted import reveal
 
 Action = Literal["allow", "ask", "deny"]
 
@@ -83,16 +84,18 @@ class Approval:
 
 
 _COVERS = {
-    "cmd": "running exactly this again: {}", "write": "changing files in {}", "app": "opening {}", "open": "opening {}", "web": "opening {}", "window": "{} for any window",
+    "cmd": "running exactly this again: {}", "write": "changing files in {}", "app": "opening {}", "open": "opening {}", "web": "opening {}", "window": "{} for any window", "click": "clicking in {}", "media": "the media keys",
+    "apply": "applying prepared changes in {}", "test": "running the tests in {}", "build": "building in {}", "lint": "checking the style in {}",
     "mouse": "the mouse in {}", "type": "typing into {}", "keys": "pressing keys in {}", "browser": "using {} in the browser", "play": "playing on {}", "clipboard": "the clipboard",
-    "search": "searching the web", "scroll": "scrolling",
+    "search": "searching the web", "scroll": "scrolling", "workflow": "running this workflow", "finding": "judging findings",
 }  # fmt: skip
 
 
 def covers(key: str) -> str:
     """What a permission that lasts covers, in words for the owner."""
-    kind, _, what = key.partition(":")
-    return _COVERS.get(kind, "{}").format(what) or key
+    base, _, special = key.partition("|")
+    kind, _, what = base.partition(":")
+    return (_COVERS.get(kind, "{}").format(what) or key) + (f" ({special})" if special else "")
 
 
 def digest_of(tool: str, args: dict[str, Any]) -> str:
@@ -102,8 +105,9 @@ def digest_of(tool: str, args: dict[str, Any]) -> str:
 
 
 class PermissionEngine:
-    def __init__(self, settings: Callable[[], Settings], db: Database, bus: EventBus, audit: AuditLog, estop: EmergencyStop) -> None:
+    def __init__(self, settings: Callable[[], Settings], db: Database, bus: EventBus, audit: AuditLog, estop: EmergencyStop, redact: Callable[[str], str]) -> None:
         self._settings = settings
+        self._redact = redact
         self._db = db
         self._bus = bus
         self._audit = audit
@@ -146,10 +150,12 @@ class PermissionEngine:
             why = a.ask or self._untrusted_reason(a, who, policy.untrusted_escalation)
             if why:
                 action, reason = "ask", why
+        if action == "ask" and a.ask:
+            reason = a.ask  # says more than the name of the rule
         if action == "ask" and a.level < Level.CRITICAL:
             if digest in who.preapproved:
                 return Decision("allow", "you approved this exact step when saving the workflow")
-            if grant := self._find_grant(tool, a.grant_key, who.run_id):
+            if grant := self._find_grant(tool, a.key, who.run_id):
                 left = max(0, int((grant.expires_at - time.time()) / 60))
                 return Decision("allow", f"you already allowed this ({left} min left)")
         return Decision(action, reason)  # type: ignore[arg-type]
@@ -201,8 +207,9 @@ class PermissionEngine:
         self._loop = asyncio.get_running_loop()
         at = time.time()
         approval = Approval(
-            id=new_id("apr"), run_id=who.run_id, call_id=call_id, tool=tool, level=a.level, summary=a.summary, target=a.target,
-            reason=reason, detail=a.detail, digest=digest, grant_key=a.grant_key if a.level < Level.CRITICAL else "",
+            # Characters that reverse or hide text would let a command look like a different one on the card.
+            id=new_id("apr"), run_id=who.run_id, call_id=call_id, tool=tool, level=a.level, summary=reveal(a.summary), target=reveal(a.target),
+            reason=reason, detail=in_every_text(reveal, a.detail), digest=digest, grant_key=a.key if a.level < Level.CRITICAL else "",
             confirm_phrase=(a.confirm_phrase or "confirm") if a.level is Level.CRITICAL else "", source=who.source,
             requested_at=at, expires_at=at + self._settings().permissions.approval_timeout_s, future=self._loop.create_future(),
         )  # fmt: skip
@@ -210,8 +217,9 @@ class PermissionEngine:
         self._db.insert(
             "approvals",
             {
-                "id": approval.id, "run_id": approval.run_id, "call_id": call_id, "tool": tool, "level": int(a.level), "summary": a.summary,
-                "target": a.target, "reason": reason, "detail": dumps(a.detail)[:20000], "digest": digest, "status": "pending",
+                # The card shows the exact action. What stays in the records has its credentials masked.
+                "id": approval.id, "run_id": approval.run_id, "call_id": call_id, "tool": tool, "level": int(a.level), "summary": self._redact(a.summary),
+                "target": self._redact(a.target), "reason": reason, "detail": dumps(in_every_text(self._redact, a.detail))[:20000], "digest": digest, "status": "pending",
                 "scope": "", "requested_at": at, "decided_at": None,
             },
         )  # fmt: skip

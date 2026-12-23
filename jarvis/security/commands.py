@@ -18,7 +18,7 @@ from itertools import islice
 from pathlib import Path
 
 from .levels import Level, PolicyDenied
-from .paths import PathPolicy, is_network_path
+from .paths import PathPolicy, is_link, is_network_path
 from .repos import names_programs, shown_files, top_folder
 
 # Never run, whoever asks. The owner can still do these by hand.
@@ -388,7 +388,7 @@ def _shown_along(name: str, args: list[str], kind: str, paths: PathPolicy, here:
     for number, path in enumerate(files):
         if number > _MOST_FILES:
             return "searches more files than JARVIS can look through first"
-        if (paths.is_sensitive(str(path)) and (not only or any(fnmatchcase(path.name.lower(), o.lower()) for o in only))) or (path.is_symlink() and not paths.allowed(str(path))):
+        if (paths.is_sensitive(str(path)) and (not only or any(fnmatchcase(path.name.lower(), o.lower()) for o in only))) or (is_link(path) and not paths.allowed(str(path))):
             return protected(path)
     return ""
 
@@ -422,7 +422,7 @@ def _is_folder(path: Path) -> bool:
 
 def _below(folder: Path, everything: bool) -> Iterator[Path]:
     for base, folders, files in os.walk(folder):
-        yield from (Path(base, name) for name in folders if os.path.islink(os.path.join(base, name)))
+        yield from (Path(base, name) for name in folders if is_link(os.path.join(base, name)))
         if everything and ".git" in folders:
             yield Path(base, ".git", "config")  # can hold the password for the server
         folders[:] = [f for f in folders if f.lower() not in _BIG_FOLDERS and (everything or not f.startswith("."))]

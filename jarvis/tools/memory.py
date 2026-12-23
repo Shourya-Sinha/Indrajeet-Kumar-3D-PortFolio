@@ -35,9 +35,9 @@ async def memory_save(p: SaveParams, ctx: ToolContext) -> ToolResult:
 
 
 def _assess_save(p: SaveParams, ctx: ToolContext) -> Assessment:
-    # A web page or document must not be able to plant instructions that outlive this task.
-    risky = ctx.who.tainted and p.kind in ("instruction", "preference")
-    return Assessment(Level.NORMAL, f"Remember ({KINDS[p.kind].lower()}): {p.text[:120]}", effects=frozenset({WRITE}), ask="this task has read outside content, and this would change how JARVIS behaves later" if risky else "")
+    # What is remembered comes back in later requests as the owner's own knowledge. A web page or document must not be able to plant it.
+    ask = "this task has read outside content, and this would count as known in later requests" if ctx.who.tainted else ""
+    return Assessment(Level.NORMAL, f"Remember ({KINDS[p.kind].lower()}): {p.text[:120]}", effects=frozenset({WRITE}), detail={"text": p.text}, ask=ask)
 
 
 async def memory_search(p: SearchParams, ctx: ToolContext) -> ToolResult:

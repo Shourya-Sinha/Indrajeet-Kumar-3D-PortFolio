@@ -103,6 +103,7 @@ _NEEDS_NAME = {"image", "list", "menu bar", "progress bar", "status bar", "tabs"
 P_RECT, P_TYPE, P_NAME, P_FOCUS, P_ENABLED, P_PASSWORD, P_OFFSCREEN, P_VALUE, P_TOGGLE = 30001, 30003, 30005, 30008, 30010, 30019, 30022, 30045, 30086
 PATTERN_TEXT, PATTERN_SCROLL_ITEM = 10014, 10017
 _CONCEALED = "ExcludeClipboardContentFromMonitorProcessing"
+_CONSOLES = {"ConsoleWindowClass", "CASCADIA_HOSTING_WINDOW_CLASS", "PseudoConsoleWindow", "mintty", "PuTTY", "VirtualConsoleClass"}
 
 
 def make_dpi_aware() -> None:
@@ -199,7 +200,9 @@ class WindowsBackend:
         if dwmapi.DwmGetWindowAttribute(handle, 9, ctypes.byref(rect), ctypes.sizeof(rect)) != 0:
             user32.GetWindowRect(handle, ctypes.byref(rect))
         state = "minimized" if user32.IsIconic(handle) else "maximized" if user32.IsZoomed(handle) else "normal"
-        return WindowInfo(int(handle), self._text(handle), name, pid, Rect(rect.left, rect.top, rect.right, rect.bottom), state, not self._admin and _elevated(pid))  # type: ignore[arg-type]
+        console = self._text(handle, user32.GetClassNameW) in _CONSOLES
+        solid = not user32.GetWindowLongPtrW(handle, -20) & 0x80020  # layered or transparent
+        return WindowInfo(int(handle), self._text(handle), name, pid, Rect(rect.left, rect.top, rect.right, rect.bottom), state, not self._admin and _elevated(pid), console, solid)  # type: ignore[arg-type]
 
     def _handles(self) -> list[int]:
         found: list[int] = []

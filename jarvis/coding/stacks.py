@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 import shutil
 import sys
@@ -13,6 +12,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+from ..security.paths import walk
 from ..tools.files import SKIP_DIRS
 
 WINDOWS = sys.platform == "win32"
@@ -144,7 +144,7 @@ def python_unit(folder: Path, name: str) -> Unit:
 
 def _test_files(folder: Path, pattern: str) -> Iterator[Path]:
     seen = 0
-    for base, dirs, files in os.walk(folder):
+    for base, dirs, files in walk(folder):
         dirs[:] = [d for d in dirs if d.lower() not in SKIP_DIRS and not d.startswith(".")]
         for name in files:
             seen += 1
@@ -258,7 +258,7 @@ def detect(root: Path) -> dict[str, Any]:
     """The units of a project and what surrounds them. Looks three folders deep."""
     units: list[Unit] = []
     extras: dict[str, list[str]] = {"containers": [], "pipelines": [], "kubernetes": [], "infrastructure": [], "sql": []}
-    for base, dirs, names in os.walk(root):
+    for base, dirs, names in walk(root):
         relative = Path(base).relative_to(root)
         depth = len(relative.parts)
         dirs[:] = sorted(d for d in dirs if d.lower() not in SKIP_DIRS and (not d.startswith(".") or d == ".github")) if depth < 3 else []
