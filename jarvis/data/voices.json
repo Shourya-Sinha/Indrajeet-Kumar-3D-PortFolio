@@ -18,7 +18,8 @@
     ]
   },
   "stt": {
-    "repo": "Systran/faster-whisper-{size}",
+    "list": "https://huggingface.co/api/models/Systran/faster-whisper-{size}/tree/main",
+    "file": "https://huggingface.co/Systran/faster-whisper-{size}/resolve/main/{name}",
     "license": "MIT",
     "sizes": [
       {

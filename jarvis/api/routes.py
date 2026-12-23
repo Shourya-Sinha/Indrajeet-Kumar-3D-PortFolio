@@ -692,7 +692,7 @@ def build(app: Jarvis, sessions: Sessions, shutdown: asyncio.Event) -> APIRouter
     @r.get("/security")
     async def security(project: str = "") -> dict[str, Any]:
         lab = app.security
-        return {"counts": lab.counts(project or None), "scans": lab.scans(20), "scopes": lab.scopes(), "statement": STATEMENT, "active_testing": app.settings.current.security_lab.active_testing}
+        return {"counts": lab.counts(project or None), "scans": lab.scans(20), "scopes": lab.scopes(), "statement": STATEMENT}
 
     @r.get("/security/findings")
     async def findings(project: str = "", status: str = "active", severity: str = "", category: str = "", limit: int = 300) -> list[dict[str, Any]]:

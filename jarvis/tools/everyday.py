@@ -18,7 +18,6 @@ from pydantic import Field
 from ..core.extras import how_to_add
 from ..core.net import guarded_client
 from ..security.levels import EGRESS, INPUT, Assessment, Level
-from ..security.urls import is_public_ip
 from .base import NoParams, Params, Tool, ToolContext, ToolError, ToolResult
 
 if TYPE_CHECKING:
@@ -169,7 +168,7 @@ async def network_info(_p: NoParams, ctx: ToolContext) -> ToolResult:
         public, place = facts.get("ip", ""), facts.get("loc", "")
     except httpx.HTTPError:
         pass
-    online = (bool(public) and is_public_ip(public)) or bool(public)
+    online = bool(public)
     head = f"The internet works. Your public address is {public}" if online else "There is no connection to the internet"
     say = {"hinglish": f"Internet chal raha hai. Aapka IP address {public} hai." if online else "Internet nahi chal raha hai.", "hi": f"इंटरनेट चल रहा है। आपका IP पता {public} है।" if online else "इंटरनेट नहीं चल रहा है।"}
     return ToolResult(head, "\n".join([head + (f" ({place})" if place else ""), *(f"In your network: {a}" for a in local), *([f"First answer after {ping:.0f} ms"] if online else [])]), {"online": online, "public": public, "local": local, "say": say}, private="your network addresses")

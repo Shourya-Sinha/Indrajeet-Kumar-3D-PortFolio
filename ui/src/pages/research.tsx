@@ -1,6 +1,6 @@
 import { ExternalLink, KeyRound, Send, Trash2 } from 'lucide-react';
 import { useState } from 'react';
-import { api, tool } from '../lib/api';
+import { api, must } from '../lib/api';
 import { count, when } from '../lib/format';
 import { ask, failed, saveSettings, useData } from '../lib/live';
 import { Act, Button, Confirm, Dot, Empty, Field, Head, Loading, Modal, Note, Panel, Tag } from '../ui/kit';
@@ -14,7 +14,7 @@ export function Research() {
   const [question, setQuestion] = useState(''), [words, setWords] = useState(''), [found, setFound] = useState<M | null>(null), [open, setOpen] = useState<M | null>(null), [drop, setDrop] = useState<M | null>(null), [key, setKey] = useState<M | null>(null), [value, setValue] = useState('');
   if (!data) return <Loading error={error} retry={reload} />;
   const start = async () => { await ask(question.trim(), 'research'); setQuestion(''); location.hash = '#/command'; };
-  const search = async () => { const r = await tool('web_search', { query: words.trim(), count: 8 }, 40); if (!r.ok) throw new Error(r.summary); setFound(r.data); };
+  const search = async () => { const r = await must('web_search', { query: words.trim(), count: 8 }, 40); if (!r.done) throw new Error('The search does not answer. Try again in a moment.'); setFound(r.data); };
   const best = data.engines.find((e: M) => e.available && e.id !== 'wikipedia');
   return (
     <>

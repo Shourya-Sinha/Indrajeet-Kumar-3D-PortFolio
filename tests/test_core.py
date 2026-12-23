@@ -11,6 +11,8 @@ from jarvis.config.secrets import SecretStore
 from jarvis.config.settings import SettingsStore, migrate
 from jarvis.core.db import Database
 from jarvis.core.process import ProcessRunner, clean_env
+from jarvis.runtime import Jarvis
+from jarvis.security.permissions import Requester
 
 PY = sys.executable
 
@@ -61,6 +63,33 @@ class TestSecrets:
         core.secrets.set("provider:custom", "plain-looking-value-99")
         text = core.secrets.redact("a plain-looking-value-99 b ghp_" + "a" * 36 + " c")
         assert "plain-looking" not in text and "ghp_" not in text and text.startswith("a ") and text.endswith(" c")
+
+
+    @pytest.mark.parametrize("key", ["gsk_" + "aB3" * 17, "xai-" + "aB3" * 20, "tvly-dev-" + "aB3" * 10, "nvapi-" + "aB3" * 20, "glpat-" + "aB3" * 7, "npm_" + "aB3" * 12, "pypi-" + "aB3" * 30, "sk-ant-api03-" + "aB3" * 20, "csk-" + "aB3" * 12, "sk_live_" + "aB3" * 8])
+    def test_shapes_of_keys(self, core, key):
+        assert core.secrets.contains_secret(f"key = {key}") and key not in core.secrets.redact(f"x {key} y")
+
+    async def test_keys_are_known_from_the_start(self, tmp_path):
+        """A key without a special shape can only be masked when JARVIS knows it."""
+        first = Jarvis(tmp_path, detect_hardware=False)
+        first.secrets.set("search:brave", "BSAplainvalue77")
+        first.db.close()
+        second = Jarvis(tmp_path, detect_hardware=False)
+        await second.start()
+        assert second.secrets.redact("BSAplainvalue77") != "BSAplainvalue77"
+        await second.stop()
+
+    async def test_no_record_keeps_a_key(self, app, approve):
+        key = "ghp_" + "a1B2" * 9
+        approve(False)
+        who = Requester("agent:file", run_id="r")
+        await app.executor.execute("file_write", {"path": "a.txt", "content": f"token {key}"}, who)
+        await app.executor.execute("terminal_run", {"command": f"curl -H 'X: {key}' https://a.example"}, who)
+        await app.executor.execute("file_search", {"query": key}, who)
+        rows = {t: app.db.query(f"SELECT * FROM {t}") for t in ("tool_calls", "approvals", "audit")}
+        assert all(rows.values()) and key not in str(rows)
+        for call in rows["tool_calls"]:
+            json.loads(call["args"])  # still what the panel can read
 
 
 class TestDatabase:

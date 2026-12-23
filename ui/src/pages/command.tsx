@@ -4,7 +4,7 @@ import { api } from '../lib/api';
 import { bytes, clip, count, memory, took, when } from '../lib/format';
 import { ask, failed, newConversation, openConversation, saveSettings, toast, useData, useLive, type Run } from '../lib/live';
 import { useBrowserSound } from '../lib/sound';
-import { Act, Button, Check, Dot, Empty, Level, Meter, Modal, Note, Panel, Spark, Tag, severityTone, statusTone } from '../ui/kit';
+import { Act, Button, Check, Confirm, Dot, Empty, Level, Meter, Modal, Note, Panel, Spark, Tag, severityTone, statusTone } from '../ui/kit';
 import { Trace } from '../ui/trace';
 
 const IDEAS: [string, string][] = [
@@ -166,12 +166,13 @@ function Input() {
 function Past({ close }: { close: () => void }) {
   const [query, setQuery] = useState('');
   const { data, reload } = useData<any[]>(`/conversations?query=${encodeURIComponent(query)}`, ['conversation.', 'run.finished']);
-  const open = useLive((s) => s.conversation);
+  const open = useLive((s) => s.conversation), [drop, setDrop] = useState<any>(null);
   return (
     <div className="drawer">
       <div className="row" style={{ padding: '9px 8px 9px 14px' }}><h2 className="grow">Earlier requests</h2><Button tone="bare" small onClick={close}>Close</Button></div>
       <div style={{ padding: '0 14px 10px' }}><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search in all conversations" aria-label="Search" autoFocus /></div>
-      <div className="list">{(data ?? []).map((c) => <div key={c.id} className="row" aria-selected={c.id === open} style={{ padding: '3px 6px 3px 0' }}><button type="button" className="step grow" style={{ padding: '6px 14px' }} onClick={() => void openConversation(c.id).then(close, failed)}><span className="grow"><span className="cut" style={{ display: 'block' }}>{c.title}</span><span className="small faint">{when(c.updated_at)}</span></span></button><Act small tone="bare" icon aria-label={`Delete ${c.title}`} run={async () => { await api(`/conversations/${c.id}`, { method: 'DELETE' }); if (c.id === open) await newConversation(); await reload(); }}><Trash2 size={14} /></Act></div>)}{data && !data.length && <Empty>Nothing fits.</Empty>}</div>
+      <div className="list">{(data ?? []).map((c) => <div key={c.id} className="row" aria-selected={c.id === open} style={{ padding: '3px 6px 3px 0' }}><button type="button" className="step grow" style={{ padding: '6px 14px' }} onClick={() => void openConversation(c.id).then(close, failed)}><span className="grow"><span className="cut" style={{ display: 'block' }}>{c.title}</span><span className="small faint">{when(c.updated_at)}</span></span></button><Button small tone="bare" icon aria-label={`Delete ${c.title}`} onClick={() => setDrop(c)}><Trash2 size={14} /></Button></div>)}{data && !data.length && <Empty>Nothing fits.</Empty>}</div>
+      {drop && <Confirm title={`Delete "${clip(drop.title, 60)}"?`} text="The conversation, its summary and what JARVIS read for it are deleted. The activity log still shows which actions ran." action="Delete it" onClose={() => setDrop(null)} run={async () => { await api(`/conversations/${drop.id}`, { method: 'DELETE' }); if (drop.id === open) await newConversation(); await reload(); }} />}
     </div>
   );
 }

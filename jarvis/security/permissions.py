@@ -14,7 +14,7 @@ from ..core.audit import AuditLog
 from ..core.db import Database, dumps, in_every_text, new_id
 from ..core.estop import EmergencyStop
 from ..core.events import EventBus
-from .levels import EGRESS, EXEC, INPUT, LEVEL_NAMES, Assessment, Level
+from .levels import EGRESS, EXEC, INPUT, LEVEL_NAMES, WRITE, Assessment, Level
 from .untrusted import reveal
 
 Action = Literal["allow", "ask", "deny"]
@@ -171,6 +171,8 @@ class PermissionEngine:
             return f"this task has read outside content and now wants to contact {a.origin or 'a new address'}"
         if a.effects & {INPUT, EXEC}:
             return "this task has read outside content and now wants to act on the computer"
+        if WRITE in a.effects:
+            return "this task has read outside content and now wants to change something"
         return ""
 
     # -- grants -------------------------------------------------------------------------------

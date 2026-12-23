@@ -1,11 +1,14 @@
 """The permission engine: levels, approvals, grants, revocation, emergency stop."""
 
 import asyncio
+import re
+from pathlib import Path
 
 import pytest
 
+import jarvis
 from jarvis.security.levels import EGRESS, EXEC, INPUT, Assessment, Level
-from jarvis.security.permissions import Requester, digest_of
+from jarvis.security.permissions import _COVERS, Requester, covers, digest_of
 
 AGENT = Requester(actor="agent:main", run_id="run_1")
 
@@ -110,6 +113,24 @@ class TestApprovals:
         assert decide(core, "t", a(Level.NORMAL, grant_key="folder:a", ask="'Delete' may not be reversible")).action == "ask"  # it was not given for that
         core.permissions.revoke_all()
         assert decide(core, "t", a(Level.ELEVATED, grant_key="folder:a")).action == "ask"
+
+    async def test_the_card_shows_hidden_characters(self, core):
+        """Text that is turned around would let a command look like another one."""
+        odd = Assessment(Level.ELEVATED, "Run \u202egpj.exe", "C:/x\u200b.txt", detail={"command": ["dir \u2066& del x"]})
+        task = asyncio.create_task(core.permissions.request("t", "c", odd, AGENT, "why", "d"))
+        await asyncio.sleep(0.01)
+        shown = core.permissions.pending()[0]
+        assert shown["summary"] == "Run [U+202E]gpj.exe" and shown["target"] == "C:/x[U+200B].txt" and shown["detail"] == {"command": ["dir [U+2066]& del x"]}
+        await answer(core, False)
+        assert not (await task)[0]
+
+    def test_every_lasting_permission_is_put_in_words(self):
+        """The card says what "Allow for this task" covers. Each kind of key needs words of its own."""
+        source = "".join(p.read_text(encoding="utf-8") for p in (Path(jarvis.__file__).parent / "tools").glob("*.py"))
+        kinds = (set(re.findall(r'f"([a-z]+):\{[^"]*"', source)) - {"ui"}) | set(re.findall(r'"(media|search|scroll|finding)"', source))
+        assert {"cmd", "write", "click", "mouse", "type", "keys", "web", "app", "open", "browser", "apply"} <= kinds
+        assert not [k for k in kinds if k not in _COVERS]
+        assert covers("click:outlook|'Send' may not be reversible") == "clicking in outlook ('Send' may not be reversible)"
 
     async def test_approval_cannot_be_reused(self, core):
         task = asyncio.create_task(core.permissions.request("t", "c", a(Level.ELEVATED), AGENT, "why", "d"))

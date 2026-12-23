@@ -1,6 +1,6 @@
 import { AppWindow, Camera, ExternalLink, Eye, Lock, Moon, Play, Power, RefreshCw, SkipBack, SkipForward, Sun, Volume1, Volume2, VolumeX } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { picture, tool } from '../lib/api';
+import { must, picture, tool } from '../lib/api';
 import { clockSeconds, count, memory, took, when } from '../lib/format';
 import { failed, toast, useData, useLive } from '../lib/live';
 import { Act, Dot, Empty, Head, Level, Loading, Note, Panel, Tag, statusTone } from '../ui/kit';
@@ -9,9 +9,8 @@ type M = Record<string, any>;
 
 /** Press a control and say what happened, in the words of the tool. */
 export async function press(id: string, args: M = {}, quiet = false) {
-  const r = await tool(id, args);
+  const r = await must(id, args);
   if (!r.done) return toast('It takes a moment. The result appears in the activity.', 'info'), r;
-  if (!r.ok) throw new Error(r.summary);
   if (!quiet) toast(r.summary, 'good');
   return r;
 }

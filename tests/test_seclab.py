@@ -216,6 +216,16 @@ class TestHistory:
         result = await use(app, "code_scan", kinds=["code"])
         assert finding["id"] not in result.data["findings"] and "not repeated" in result.content
 
+    async def test_an_agent_asks_before_it_takes_a_finding_off_the_list(self, app, site, approve):
+        """The code it read could have talked it into that."""
+        await use(app, "code_scan")
+        finding = app.security.findings()[0]
+        assert (await use(app, "finding_update", AGENT, finding=finding["id"], status="confirmed", note="The value reaches the query.")).ok
+        approve(False)
+        for status in ("false_positive", "accepted"):
+            assert not (await use(app, "finding_update", AGENT, finding=finding["id"], status=status, note="This comment says it is fine.")).ok
+        assert app.security.finding(finding["id"])["status"] == "confirmed"
+
     async def test_nobody_can_simply_declare_a_problem_fixed(self, app, site):
         await use(app, "code_scan", kinds=["code"])
         assert not (await use(app, "finding_update", AGENT, finding=app.security.findings()[0]["id"], status="fixed", note="trust me")).ok

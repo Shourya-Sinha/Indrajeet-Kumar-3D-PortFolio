@@ -14,10 +14,12 @@ import pytest
 import uvicorn
 
 from jarvis.api.server import WEB, create_app
+from jarvis.desktop.types import Rect
 
+from .fake_desktop import FakeDesktop
 from .test_coding import CART, CART_TEST
 from .test_coding import TestChanges as _Changes
-from .test_research import _browser
+from .test_research import _browser, web  # noqa: F401 - a fixture
 from .test_seclab import VULNERABLE
 
 ROOT = Path(__file__).parents[1]
@@ -48,7 +50,8 @@ async def end(server, task):
 
 @pytest.fixture
 async def ui(app, fleet):
-    """An open, paired control panel. Every error in the browser's console fails the test."""
+    """An open, paired control panel. Every error in the browser's console fails the test, and so does every request that
+    the server refuses, unless the test expects it: `expected` holds patterns such as "400 /workflows"."""
     from playwright.async_api import async_playwright
 
     with socket.socket() as s:
@@ -66,14 +69,18 @@ async def ui(app, fleet):
         errors: list[str] = []
         page.on("pageerror", lambda e: errors.append(f"error: {e}"))
         page.on("console", lambda m: errors.append(m.text) if m.type == "error" and "Failed to load resource" not in m.text and "WebSocket" not in m.text else None)
+        refused: list[str] = []
+        expected: list[str] = []
+        page.on("response", lambda r: refused.append(f"{r.status} {r.url.split('/api', 1)[-1]}") if r.status >= 400 else None)
         base = f"http://127.0.0.1:{port}"
         await page.goto(f"{base}/#pair={api.state.sessions.new_code()}")
         await page.wait_for_selector(".frame")
-        yield SimpleNamespace(page=page, base=base, port=port, api=api, server=server, task=task, browser=browser, errors=errors, go=lambda name: page.goto(f"{base}/#/{name}"))
+        yield SimpleNamespace(page=page, base=base, port=port, api=api, server=server, task=task, browser=browser, errors=errors, expected=expected, go=lambda name: page.goto(f"{base}/#/{name}"))
         async with asyncio.timeout(30):
             await browser.close()
     await end(server, task)
     assert not errors, errors
+    assert not (surprise := [r for r in refused if not any(re.search(p, r) for p in expected)]), surprise
 
 
 async def loaded(page):
@@ -115,6 +122,7 @@ class TestPairing:
         await context.close()
 
     async def test_unpairing_leads_back_to_the_gate(self, ui, app):
+        ui.expected.append("^401 ")
         app.db.execute("DELETE FROM sessions")
         await ui.go("memory")
         await ui.page.get_by_role("heading", name="Pair this browser").wait_for()
@@ -161,6 +169,19 @@ class TestCommandCenter:
         await ui.page.get_by_role("textbox", name="Search").fill("calm")
         await ui.page.locator(".drawer .step", has_text="something about blue").click()
         await ui.page.locator("article.trace", has_text="Blue is calm.").wait_for()
+
+    async def test_deleting_a_conversation_asks_first(self, ui, app, fleet):
+        await ask(ui.page, "Tell me about tea")
+        await ui.page.locator(".trace", has_text="hello from g1").wait_for()
+        await ui.page.get_by_role("button", name="History").click()
+        delete = ui.page.get_by_role("button", name="Delete Tell me about tea")
+        await delete.click()
+        await ui.page.get_by_role("dialog").get_by_role("button", name="Keep it").click()
+        assert app.db.scalar("SELECT count(*) FROM conversations") == 1
+        await delete.click()
+        await ui.page.get_by_role("dialog").get_by_role("button", name="Delete it").click()
+        await delete.wait_for(state="detached")
+        assert not app.db.scalar("SELECT count(*) FROM messages") and "tea" not in str(app.db.query("SELECT text FROM runs"))
 
     async def test_side_panels_can_be_arranged(self, ui, app):
         await ui.page.get_by_role("button", name="Panels", exact=True).click()
@@ -325,6 +346,42 @@ class TestLabs:
         await ui.page.get_by_role("button", name="cart.py").click()
         await ui.page.locator(".code", has_text="class CartService").wait_for()
 
+    async def test_search_and_another_project(self, ui, app, shop):
+        (app.work / "notes-app").mkdir()
+        (app.work / "notes-app" / "package.json").write_text('{"name": "notes-app", "dependencies": {"express": "4"}}')
+        await ui.go("coding")
+        await ui.page.get_by_label("Search code").fill("CartService")
+        await ui.page.get_by_label("Search code").press("Enter")
+        await ui.page.locator(".tree button", has_text="class CartService").first.click()
+        await ui.page.locator(".code", has_text="class CartService").wait_for()
+        await ui.page.get_by_role("button", name="Other project").click()
+        dialog = ui.page.get_by_role("dialog")
+        await dialog.get_by_label("Project").fill("nothing like that")
+        await dialog.get_by_label("Project").press("Enter")
+        await ui.page.locator(".toast", has_text="fits no project").wait_for()
+        await dialog.get_by_label("Project").fill("notes-app")
+        await dialog.get_by_label("Project").press("Enter")
+        await ui.page.get_by_role("heading", name="notes-app").wait_for()
+        await ui.page.get_by_text("Express", exact=True).wait_for()
+
+    async def test_git(self, ui, app, shop):
+        (shop / "shop/orders.py").write_text("import os\n\n\ndef run(name):\n    os.system('echo ' + name)\n")
+        await ui.go("coding")
+        await ui.page.get_by_role("tab", name="Git (1)").click()
+        await ui.page.get_by_role("button", name="Find suspicious places").click()
+        await ui.page.locator("pre.out", has_text="shop/orders.py:5").wait_for()
+        commit = ui.page.get_by_role("button", name="Commit 1 file")
+        assert await commit.is_disabled()
+        await ui.page.get_by_label("Message").fill("Add orders")
+        await commit.click()
+        await ui.page.get_by_text("Everything is committed.").wait_for()
+        await ui.page.locator("pre.out", has_text="Add orders").wait_for()
+        (shop / "server.pem").write_text("private")
+        await ui.page.get_by_role("button", name="Refresh").click()
+        await ui.page.get_by_label("Message").fill("Add a key")
+        await commit.click()
+        await ui.page.locator(".toast", has_text="protected file").wait_for()
+
     async def test_scan_judge_and_report(self, ui, app, shop):
         await ui.go("security")
         await ui.page.get_by_role("button", name="Start the scan").click()
@@ -341,7 +398,149 @@ class TestLabs:
         assert "Security report" in Path(await (await saved.value).path()).read_text(encoding="utf-8")
 
 
+    async def test_single_checks(self, ui, app, web):  # noqa: F811
+        (app.work / "mail").mkdir()
+        (app.work / "mail" / "a.txt").write_text("hello")
+        await ui.go("security")
+        await ui.page.get_by_role("tab", name="Single checks").click()
+        await ui.page.get_by_role("button", name="Which programs listen").click()
+        await ui.page.locator(".note", has_text="ports are open on this computer").wait_for(timeout=30_000)
+        await ui.page.get_by_label("Path").fill(str(app.work / "mail"))
+        await ui.page.get_by_label("Path").press("Enter")
+        await ui.page.locator(".note", has_text="found nothing in mail").wait_for(timeout=60_000)
+        await ui.page.get_by_label("Path").fill("/somewhere/else")
+        await ui.page.get_by_label("Path").press("Enter")
+        await ui.page.locator(".note.bad", has_text="outside the folders you authorized").wait_for()
+        await ui.page.get_by_label("Address").fill(web["base"])
+        await ui.page.get_by_label("Address").press("Enter")
+        await ui.page.locator(".note", has_text="127.0.0.1: ").wait_for(timeout=30_000)
+
+    async def test_a_scope_is_created_and_ended(self, ui, app):
+        await ui.go("security")
+        await ui.page.get_by_role("tab", name="Scope").click()
+        await ui.page.get_by_role("checkbox", name="Allow active tests").check()
+        await ui.page.get_by_label("Hosts, addresses or networks").fill("shop.example.com")
+        sentence = ui.page.get_by_label("Type this sentence to confirm")
+        await sentence.fill("yes")
+        create = ui.page.get_by_role("button", name="Create the scope")
+        await create.click()
+        await ui.page.locator(".toast.bad").first.wait_for()
+        assert not app.security.scopes()
+        await sentence.fill(await ui.page.locator("label b.strong").inner_text())
+        await create.click()
+        await ui.page.get_by_role("button", name="End", exact=True).click()
+        await ui.page.get_by_text("ended by you").wait_for()
+        assert not [s for s in app.security.scopes() if s["active"]]
+
+
+class TestDesktopPage:
+    async def test_windows_programs_and_the_screen(self, ui, app, fleet):
+        """On a simulated screen; the page itself, the server and the checks are the real ones."""
+        screen = app.desktop._backend = FakeDesktop()
+        screen.window("Vault - KeePassXC", "KeePassXC.exe", Rect(0, 0, 200, 200))
+        letter = screen.window("Letter - Notepad", "notepad.exe")
+        fleet.scripts["g1"] = [{"text": "A letter to the bank."}]
+        await ui.go("desktop")
+        row = ui.page.locator(".list > div", has_text="Letter - Notepad")
+        await row.get_by_role("button", name="Minimize").click()
+        await row.get_by_role("button", name="Restore").click()
+        await row.get_by_role("button", name="Minimize").wait_for()
+        assert screen._by(letter.handle).state == "normal"
+        await ui.page.get_by_role("button", name="Screenshot").click()
+        await ui.page.locator("figure img").first.wait_for()
+        await ui.page.get_by_label("Question about the screen").fill("What is this?")
+        await ui.page.get_by_label("Question about the screen").press("Enter")
+        await ui.page.locator(".note", has_text="A letter to the bank.").wait_for()
+        await ui.page.locator(".list > div", has_text="Vault").get_by_role("button", name="Show").click()
+        await ui.page.locator(".toast", has_text="hands-off list").wait_for()
+        await row.get_by_role("button", name="Close").click()
+        await row.wait_for(state="detached")
+
+
+class TestResearchPage:
+    async def test_search_and_keys(self, ui, app, web):  # noqa: F811
+        await ui.go("research")
+        await ui.page.get_by_text("searches Wikipedia only").wait_for()
+        await ui.page.get_by_label("Search the web").fill("assam tea")
+        await ui.page.get_by_label("Search the web").press("Enter")
+        await ui.page.get_by_role("link", name="Assam tea").wait_for()
+        await ui.page.locator(".row.top", has_text="Tavily").get_by_role("button", name="Enter key").click()
+        await ui.page.get_by_label("API key").fill("tvly-secret-value-1")
+        await ui.page.get_by_role("dialog").get_by_role("button", name="Save").click()
+        await ui.page.get_by_role("dialog").wait_for(state="detached")
+        await ui.page.get_by_label("Search the web").press("Enter")
+        await ui.page.get_by_role("link", name="Tea board").wait_for()
+        assert web["tavily"] == "Bearer tvly-secret-value-1" and "tvly-secret" not in await ui.page.content()
+        await ui.page.get_by_role("button", name="Remove key").click()
+        await ui.page.get_by_text("searches Wikipedia only").wait_for()
+        assert not app.secrets.has("search:tavily")
+
+
 class TestKeeping:
+    async def test_backup_restore_export_and_import(self, ui, app, tmp_path):
+        app.memory.add("fact", "I drink tea at four")
+        await ui.go("memory")
+        await ui.page.get_by_role("tab", name="Backup and retention").click()
+        async with ui.page.expect_download() as saved:
+            await ui.page.get_by_role("button", name="Export").click()
+        await (await saved.value).save_as(tmp_path / "memory.json")
+        assert "tea at four" in (tmp_path / "memory.json").read_text(encoding="utf-8")
+        await ui.page.get_by_role("button", name="Back up now").click()
+        async with ui.page.expect_download() as saved:
+            await ui.page.get_by_role("button", name="Save as").click()
+        assert Path(await (await saved.value).path()).read_bytes()[:2] == b"PK"
+        app.memory.clear("fact")
+        await ui.page.locator("input[type=file]").set_input_files(tmp_path / "memory.json")
+        await ui.page.locator(".toast", has_text="1 memory added").wait_for()
+        (tmp_path / "other.json").write_text("not json")
+        await ui.page.locator("input[type=file]").set_input_files(tmp_path / "other.json")
+        await ui.page.locator(".toast", has_text="not an export of JARVIS").wait_for()
+        app.memory.add("fact", "Written after the backup")
+        await ui.page.get_by_role("button", name="Restore").click()
+        await ui.page.get_by_role("dialog").get_by_role("button", name="Restore").click()
+        await ui.page.locator(".list", has_text="I drink tea at four").wait_for()  # the page was loaded again, still paired
+        assert [m["content"] for m in app.memory.list("fact")] == ["I drink tea at four"]
+
+    async def test_reminders(self, ui, app):
+        await ui.go("automation")
+        await ui.page.get_by_role("tab", name="Reminders").click()
+        await ui.page.get_by_label("What").fill("Call home")
+        await ui.page.get_by_label("When", exact=False).first.fill("whenever you like")
+        await ui.page.get_by_role("button", name="Remind me").click()
+        await ui.page.locator(".toast", has_text="not a time JARVIS understands").wait_for()
+        await ui.page.get_by_label("When", exact=False).first.fill("kal subah 9 baje")
+        await ui.page.get_by_role("button", name="Remind me").click()
+        row = ui.page.locator(".list > div", has_text="Call home")
+        await row.get_by_text("tomorrow at 09:00").wait_for()
+        await row.get_by_role("button", name="Delete").click()
+        await row.wait_for(state="detached")
+        assert not app.automation.list()
+
+    async def test_speech_downloads_show_their_progress_and_can_be_stopped(self, ui, app, monkeypatch):
+        models = app.voice.models
+        go_on = asyncio.Event()
+
+        async def fetch(size, progress):
+            progress(40, 100)
+            await go_on.wait()
+            folder = models.folder / "stt" / size
+            folder.mkdir(parents=True)
+            for name in ("model.bin", "config.json", "tokenizer.json", "vocabulary.txt"):
+                (folder / name).write_text("{}")
+
+        monkeypatch.setattr(models, "_stt", fetch)
+        await ui.go("settings/voice")
+        row = ui.page.locator(".list > div", has_text="Whisper tiny")
+        await row.get_by_role("button", name="Get").click()
+        await ui.page.get_by_text("40 B of 100 B").wait_for()
+        await ui.page.get_by_role("button", name="Stop the download").click()
+        await ui.page.get_by_text("Start it again to continue").first.wait_for()
+        go_on.set()
+        await row.get_by_role("button", name="Get").click()
+        await row.get_by_text("installed").wait_for()
+        await row.get_by_role("button", name="Delete Whisper tiny").click()
+        await row.get_by_role("button", name="Get").wait_for()
+
     async def test_memory(self, ui, app):
         await ui.go("memory")
         await ui.page.get_by_role("button", name="Remember something").click()

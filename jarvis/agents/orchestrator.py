@@ -315,7 +315,7 @@ class Orchestrator:
                 replies.append(result.summary)
                 run.error = " ".join(replies)
                 break
-            detail = result.content if step.tool in ("system_status", "screen_look", "file_search", "terminal_run", "project_test", "process_list", "window_list", "network_info", "weather", "internet_speed") else ""
+            detail = result.content if step.tool in ("system_status", "screen_look", "file_search", "terminal_run", "project_test", "process_list", "window_list", "network_info", "weather", "internet_speed", "clipboard", "code_scan", "events_check") else ""
             reply = phrases.reply_for(step.tool, step.args, result.data, result.summary, intent.language)
             replies.append(detail if detail and run.source != "voice" else reply if step.tool != "screen_look" else result.content)
         else:

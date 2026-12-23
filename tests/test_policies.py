@@ -9,7 +9,8 @@ import pytest
 from jarvis.config.settings import FileRoot, Settings
 from jarvis.security.levels import PolicyDenied
 from jarvis.security.paths import PathPolicy
-from jarvis.security.untrusted import clean, warning_signs, wrap
+from jarvis.security.risky import CONSEQUENCES, SECRET_FIELD
+from jarvis.security.untrusted import clean, reveal, warning_signs, wrap
 from jarvis.security.urls import UrlPolicy, is_public_ip, origin_of
 
 
@@ -85,8 +86,13 @@ class TestUrls:
     def test_private(self, ip):
         assert not is_public_ip(ip)
 
+    @pytest.mark.parametrize("ip", ["64:ff9b::7f00:1", "64:ff9b::a00:1", "2002:7f00:1::", "2002:c0a8:101::1", "fe80::1%eth0", "::", "ff02::1"])
+    def test_private_addresses_in_other_spellings(self, ip):
+        """IPv6 has ways to write an IPv4 address, and some networks translate them back."""
+        assert not is_public_ip(ip)
+
     def test_public(self):
-        assert is_public_ip("93.184.216.34") and is_public_ip("2606:4700::1111")
+        assert all(map(is_public_ip, ("93.184.216.34", "2606:4700::1111", "64:ff9b::808:808", "2002:808:808::1")))
 
     @pytest.mark.parametrize("url", ["http://127.0.0.1/", "http://localhost:3000", "http://2130706433/", "http://0x7f.1/", "http://[::1]/"])
     async def test_local_addresses_are_refused(self, url):
@@ -99,7 +105,7 @@ class TestUrls:
         with pytest.raises(PolicyDenied, match="own control interface"):
             await policy.check("http://127.0.0.1:8765/api/state", allow_private=True)
 
-    @pytest.mark.parametrize("url", ["file:///etc/passwd", "javascript://x", "ftp://a.b", "https://user:pw@site.com", "https://"])
+    @pytest.mark.parametrize("url", ["file:///etc/passwd", "javascript://x", "ftp://a.b", "https://user:pw@site.com", "https://", "http://good.example\\\\@127.0.0.1/", "http://exa\tmple.com/", "http://a.example/\r\nX: y"])
     def test_bad_urls(self, url):
         with pytest.raises(PolicyDenied):
             UrlPolicy().parse(url)
@@ -130,6 +136,27 @@ class TestUntrusted:
 
     def test_invisible_characters_removed(self):
         assert clean("a\u200bb\U000e0041c\u202e") == "abc"
+
+    @pytest.mark.parametrize("text", ["क्\u200dष और र्\u200dय, नमस्\u200cते", "👨\u200d👩\u200d👧 और 🏳\ufe0f\u200d🌈", "❤\ufe0f"])
+    def test_hindi_words_and_emoji_keep_their_joiners(self, text):
+        assert clean(text) == text and not warning_signs(text * 5)
+
+    def test_joiners_that_join_nothing_are_hidden_text(self):
+        assert clean("pay\u200dment") == "payment" and warning_signs("a\u200d\u200c\u200d\u200c\u200db")
+
+    def test_the_owner_sees_what_is_hidden(self):
+        assert reveal("safe.txt\u202etxt.exe") == "safe.txt[U+202E]txt.exe" and reveal("नमस्ते, 100% sure") == "नमस्ते, 100% sure"
+
+
+@pytest.mark.parametrize(("name", "asks"), [("Delete", True), ("Send message", True), ("हटाएं", True), ("इंस्टॉल करें", True), ("पुष्टि करें", True), ("अनुमति दें", True), ("सबमिट करें", True), ("भेजें", True), ("Accept all", True), ("Open", False), ("खोलें", False), ("Next page", False), ("आगे", False), ("Deleted items", False)])
+def test_names_of_buttons_that_ask_first(name, asks):
+    assert bool(CONSEQUENCES.search(name)) is asks
+
+
+@pytest.mark.parametrize(("name", "secret"), [("Password", True), ("पासवर्ड", True), ("UPI PIN", True), ("OTP", True), ("ओटीपी", True), ("CVV", True), ("Aadhaar number", True), ("PIN code", False), ("पिन कोड", False), ("Shipping address", False), ("Pinterest", False), ("Company name", False)])
+def test_fields_the_owner_fills_in_personally(name, secret):
+    """A PIN code is the postal code of an address in India."""
+    assert bool(SECRET_FIELD.search(name)) is secret
 
 
 class TestNetworkPaths:

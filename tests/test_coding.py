@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import os
 import re
 import shutil
 import sys
@@ -425,6 +426,58 @@ class TestGit:
         result = await use(app, "git_commit", message="Update ignore rules")
         assert not result.ok and ".env is a protected file" in result.summary
 
+    async def test_a_protected_file_in_a_new_folder(self, app, shop):
+        """Git names a new folder as one thing, whatever lies in it."""
+        (shop / "deploy").mkdir()
+        (shop / "deploy" / "run.py").write_text("x = 1\n")
+        (shop / "deploy" / "server.pem").write_text("private")
+        result = await use(app, "git_commit", message="Add deployment")
+        assert not result.ok and "deploy/server.pem is a protected file" in result.summary
+        assert "?? deploy/" in await git(app, shop, "status", "--porcelain")
+        assert (await use(app, "git_commit", message="Add the script", paths=["deploy/run.py"])).ok
+        assert (await git(app, shop, "show", "--name-only", "--format=")).split() == ["deploy/run.py"]
+
+    async def test_only_what_was_shown_is_committed(self, app, shop):
+        (shop / "shop/cart.py").write_text(CART + "\nVERSION = 3\n")
+        (shop / "other.py").write_text("x = 1\n")
+        await git(app, shop, "add", "other.py")  # by the owner, for later
+        assert (await use(app, "git_commit", message="Raise the version", paths=["shop"])).ok
+        assert (await git(app, shop, "show", "--name-only", "--format=")).split() == ["shop/cart.py"] and "A  other.py" in await git(app, shop, "status", "--porcelain")
+
+    async def test_the_card_names_programs_that_the_commit_starts(self, app, shop, approve):
+        (shop / ".git/hooks").mkdir(exist_ok=True)
+        (shop / ".git/hooks/pre-commit").write_text("#!/bin/sh\nexit 0\n")
+        (shop / "shop/cart.py").write_text(CART + "\nVERSION = 3\n")
+        approve(False)
+        assert not (await use(app, "git_commit", AGENT, message="Raise the version")).ok
+        assert "starts programs of this repository: pre-commit" in app.db.scalar("SELECT detail FROM approvals")
+
+    async def test_an_unfinished_merge_is_left_to_the_owner(self, app, shop):
+        await git(app, shop, "checkout", "-q", "-b", "other")
+        (shop / "shop/cart.py").write_text(CART + "\nA = 1\n")
+        await git(app, shop, "commit", "-qam", "a")
+        await git(app, shop, "checkout", "-q", "main")
+        (shop / "shop/cart.py").write_text(CART + "\nB = 1\n")
+        await git(app, shop, "commit", "-qam", "b")
+        await app.processes.run(["git", "merge", "other"], cwd=str(shop))
+        assert "merge is not finished" in (await use(app, "git_commit", message="Merge the other branch")).summary
+
+    async def test_a_project_inside_a_larger_repository(self, app, shop):
+        (shop / "web").mkdir()
+        (shop / "web/app.py").write_text("x = 1\n")
+        (shop / "web/.env.local").write_text("KEY=hunter2-very-private\n")
+        await git(app, shop, "add", "-f", "web")
+        await git(app, shop, "commit", "-qm", "web")
+        (shop / "web/app.py").write_text("x = 2\n")
+        (shop / "web/.env.local").write_text("KEY=hunter3-very-private\n")
+        (shop / "shop/cart.py").write_text(CART + "\nSECRET_PLAN = 1\n")
+        await app.projects.open(str(shop / "web"))
+        state = await use(app, "git_info")
+        assert {f["path"] for f in state.data["files"]} == {"app.py", ".env.local"} and state.untrusted
+        for tool, args in (("git_info", {"what": "diff"}), ("code_review", {}), ("git_info", {"what": "show"})):
+            shown = (await use(app, tool, **args)).content
+            assert "app.py" in shown and "very-private" not in shown and "SECRET_PLAN" not in shown, tool
+
     async def test_reading(self, app, shop):
         (shop / "shop/cart.py").write_text(CART.replace("float", "int"))
         assert "modified: shop/cart.py" in (await use(app, "git_info")).content
@@ -471,6 +524,26 @@ class TestReview:
         (shop / ".gitignore").write_text("")
         result = await use(app, "code_review")
         assert "hunter2" not in result.content
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="the stand-in for gh is a shell script")
+    async def test_a_pull_request_without_its_protected_files(self, app, shop, tmp_path, monkeypatch):
+        diff = "".join(f"diff --git a/{n} b/{n}\n--- a/{n}\n+++ b/{n}\n@@ -1 +1,2 @@\n x = 1\n+{line}\n" for n, line in (("shop/a.py", "y = 2"), ("conf/.env", "KEY=hunter2"), ("shop/b.py", "z = 3")))
+        (tmp_path / "bin").mkdir()
+        gh = tmp_path / "bin" / "gh"
+        gh.write_text(f"#!/bin/sh\ncat <<'END'\n{diff}END\n")
+        gh.chmod(0o755)
+        monkeypatch.setenv("PATH", f"{tmp_path / 'bin'}:{os.environ['PATH']}")
+        result = await use(app, "code_review", target="pr 12")
+        assert result.data["files"] == ["shop/a.py", "shop/b.py"] and "hunter2" not in result.content and "y = 2" in result.content
+
+    async def test_a_target_is_looked_up_only_in_allowed_places(self, app, shop, monkeypatch):
+        """On Windows, only looking at a network folder signs in to its server."""
+        looked = []
+        real = Path.is_file
+        monkeypatch.setattr(Path, "is_file", lambda self: (looked.append(str(self)), real(self))[1])
+        for target in ("\\\\evil.example\\share\\x", "//evil.example/share/x"):
+            assert not (await use(app, "code_review", target=target)).ok
+        assert not [p for p in looked if "evil" in p]
 
     async def test_a_pull_request_leaves_the_computer(self, app, shop):
         tool = app.tools.get("code_review")

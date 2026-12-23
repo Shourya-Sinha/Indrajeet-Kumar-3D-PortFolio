@@ -54,7 +54,10 @@ def steps(text):
         ("press enter", "press_keys", {"keys": "enter"}),
         ("copy this", "press_keys", {"keys": "ctrl+c"}),
         ("type Hello World", "type_text", {"text": "Hello World"}),
-        ("find my resume", "file_search", {"query": "resume"}),
+        ("find my resume", "file_search", {"query": "resume"}), ("Scan this project", "code_scan", {}), ("run a security scan on my project", "code_scan", {}), ("Undo the last file change", "file_undo", {}), ("What's on my clipboard?", "clipboard", {"action": "read"}), ("clipboard mein kya hai", "clipboard", {"action": "read"}), ("is project ko scan karo", "code_scan", {}), ("Check this computer for signs of an attack", "events_check", {"hours": 72}), ("kya mera computer hack hua hai", "events_check", {"hours": 72}),
+        ("find files containing budget 2026", "file_search", {"query": "budget 2026", "where": "content"}), ("Which file has the word landlord in it?", "file_search", {"query": "landlord", "where": "content"}),
+        ("search in my documents for \"income tax\"", "file_search", {"query": "income tax", "where": "content"}), ("kis file mein budget likha hai", "file_search", {"query": "budget", "where": "content"}),
+        ("files mein landlord dhundo", "file_search", {"query": "landlord", "where": "content"}), ("किस फ़ाइल में बजट लिखा है", "file_search", {"query": "बजट", "where": "content"}), ("फाइलों में बजट खोजो", "file_search", {"query": "बजट", "where": "content"}),
         ("google spring boot jwt tutorial", "web_open", {"url": "https://www.google.com/search?q=spring+boot+jwt+tutorial"}),
         ("youtube par arijit singh chalao", "play_music", {"query": "arijit singh"}),
         ("search arijit singh on youtube", "web_open", {"url": "https://www.youtube.com/results?search_query=arijit+singh"}),
@@ -88,7 +91,7 @@ def test_several_commands_in_one_sentence():
     [
         "how do I open a file in python", "don't open chrome", "chrome mat kholo", "what happens if I shut down the computer during an update", "write a function that sorts a list",
         "open the project and fix the login bug", "should I close chrome to save memory?", "explain how to click a button with selenium", "remember when we talked about java",
-        "type a letter to my landlord", "close the issue about login", "switch to the local model", "run a security scan on my project", "start a new conversation",
+        "type a letter to my landlord", "close the issue about login", "switch to the local model", "run a security scan on my website", "start a new conversation",
         "delete everything in downloads", "क्रोम मत खोलो",
     ],
 )  # fmt: skip
@@ -102,6 +105,9 @@ def test_not_a_direct_command(text):
     [
         ("Search my Java project for authentication bugs", "security"),
         ("scan this repository for vulnerabilities", "security"),
+        ("scan my website for problems", "security"),
+        ("find out why the discount test fails and fix it", "coding"),
+        ("find out when the next train to Gaya leaves", "research"),
         ("refactor the login function and add unit tests", "coding"),
         ("explain this stack trace from my spring boot api", "coding"),
         ("what is the latest news about ISRO", "research"),

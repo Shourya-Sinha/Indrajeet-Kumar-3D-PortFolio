@@ -113,9 +113,9 @@ def jarvis(tmp_path_factory):
 
 def test_every_tool_gets_what_it_expects(jarvis):
     problems, seen = [], set()
-    for where, _name, args in calls(("tool", "press")):
-        if not re.fullmatch(r"'[a-z_]+'", args[0]):
-            assert args[0] == "id", f"{where}: a tool that is chosen by an expression cannot be checked: {args[0]}"
+    for where, name, args in calls(("tool", "must", "press")):
+        if not re.fullmatch(r"'[a-z_]+'", args[0]):  # only the helpers themselves pass a name on, so every other one stands here
+            assert args[0] == "id" and (where.split(":")[0], name) in {("api.ts", "tool"), ("desktop.tsx", "must")}, f"{where}: a tool that is chosen by an expression cannot be checked: {args[0]}"
             continue
         tool = jarvis.tools.get(args[0].strip("'"))
         if tool is None:
@@ -135,7 +135,17 @@ def test_every_tool_gets_what_it_expects(jarvis):
                     except ValidationError as exc:
                         problems.append(f"{where}: {tool.id}.{name} = {value!r}: {exc.errors()[0]['msg']}")
     assert not problems, "\n".join(problems)
-    assert len(seen) > 25
+    assert len(seen) >= 30, len(seen)
+
+
+def test_no_control_hides_that_its_action_failed():
+    """`must` turns a failure into a message. Whoever uses `tool` itself has to look at the result."""
+    careless = []
+    for file in sorted(SOURCE.rglob("*.ts*")):
+        for number, line in enumerate(file.read_text(encoding="utf-8").splitlines(), 1):
+            if re.search(r"(?<![\w.])tool\('", line) and not re.search(r"\.ok\b|show\('", line):
+                careless.append(f"{file.name}:{number}")
+    assert not careless
 
 
 def test_every_address_exists(jarvis):

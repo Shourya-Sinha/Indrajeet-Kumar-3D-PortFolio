@@ -60,6 +60,13 @@ export type ToolAnswer = { call_id: string; done: boolean; ok: boolean; summary:
 /** Press a control: the same tool, permission check and record as when JARVIS does it. */
 export const tool = (id: string, args: Record<string, unknown> = {}, wait_s = 20) => api<ToolAnswer>(`/tools/${id}`, { body: { args, wait_s } });
 
+/** The same for a control that has no place of its own for a failure: it becomes an error, which the button shows. */
+export async function must(id: string, args: Record<string, unknown> = {}, wait_s = 20): Promise<ToolAnswer> {
+  const answer = await tool(id, args, wait_s);
+  if (answer.done && !answer.ok) throw new ApiError(answer.summary, 200);
+  return answer;
+}
+
 export async function download(path: string, fallback: string): Promise<void> {
   const answer = await send(path);
   const name = /filename="([^"]+)"/.exec(answer.headers.get('content-disposition') ?? '')?.[1] ?? fallback;

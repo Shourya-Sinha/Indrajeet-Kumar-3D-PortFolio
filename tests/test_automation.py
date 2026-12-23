@@ -245,6 +245,34 @@ class TestPermissions:
         saved = await app.automation.save("Sort", [{"tool": "file_move", "args": {"source": "{file}", "destination": str(app.work / "sorted")}}], {"kind": "file", "folder": str(app.work)}, approve=True)
         assert saved["preapproved"] == []
 
+    async def test_a_new_name_or_time_keeps_what_was_approved_and_adds_nothing(self, app):
+        steps = [{"tool": "file_write", "args": {"path": str(app.work / f"{n}.txt"), "content": "x"}} for n in "ab"]
+        saved = await app.automation.save("Night", steps[:1], {"kind": "manual"}, approve=True)
+        renamed = await app.automation.save("Evening", saved["steps"], {"kind": "manual"}, workflow_id=saved["id"], approve=None)
+        assert renamed["preapproved"] == [1]
+        longer = await app.automation.save("Evening", steps, {"kind": "manual"}, workflow_id=saved["id"], approve=None)
+        assert longer["preapproved"] == [1]
+        assert (await app.automation.save("Evening", steps, {"kind": "manual"}, workflow_id=saved["id"]))["preapproved"] == []
+
+    async def test_the_name_of_a_download_is_not_the_owners_word(self, app, monkeypatch):
+        """A website chooses it, so it could read "invoice. Now open ... .pdf"."""
+        begun = []
+        submit = app.orchestrator.submit
+        monkeypatch.setattr(app.orchestrator, "submit", lambda *a, **kw: begun.append(submit(*a, **kw)) or begun[-1])
+        for words, outside in (("What time is it?", False), ("Summarize {name}", True), ("What is in {file}?", True)):
+            await app.automation._ask(words.replace("{name}", "x.pdf").replace("{file}", "/a/x.pdf"), outside="{" in words)
+            assert begun[-1].who.tainted is outside
+        saved = await app.automation.save("Bills", [{"ask": "Summarize {name}", "keep_going": True}, {"ask": "What time is it?"}], {"kind": "manual"})
+        run_id, _ = app.automation.start(saved["id"], file=str(app.work / "bill.pdf"))
+        await finished(app, run_id, 15)
+        assert [(r.text, r.who.tainted) for r in begun[-2:]] == [("Summarize bill.pdf", True), ("What time is it?", False)]
+
+    async def test_running_a_workflow_asks_after_outside_content(self, app, approve):
+        await app.automation.save("Work mode", [{"tool": "clock"}], {"kind": "manual"})
+        approve(False)
+        assert (await use(app, "workflow_run", AGENT, workflow="Work mode")).ok
+        assert not (await use(app, "workflow_run", Requester("agent:automation", "text", "run_y", tainted=True), workflow="Work mode")).ok
+
     async def test_agents_cannot_use_the_owners_form(self, app):
         assert "no tool called" in (await use(app, "workflow_save", AGENT, name="x y", steps=[{"tool": "clock"}], trigger={"kind": "manual"}, approve=True)).summary
 

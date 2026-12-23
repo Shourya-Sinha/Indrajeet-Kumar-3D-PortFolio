@@ -450,6 +450,30 @@ def _screen(_m):
 
 
 # -- files, web, memory, developer ----------------------------------------------------------------------------
+@rule(
+    "undo file change", r"(?:undo|take back|reverse) (?:the |your |my )?last (?:file change|change to (?:a |the |my )?files?|file (?:edit|move|rename|operation)|move|rename)",
+    r"(?:last |pichla |aakhri )?file (?:change|badlav) (?:undo|wapas) (?:karo|kar do)", r"(?:पिछला |आखिरी |आख़िरी )?फ़?ाइल (?:का )?बदलाव (?:वापस|अनडू) (?:करो|कर दो)",
+)
+def _undo_file(_m):
+    return Step("file_undo", {})
+
+
+@rule("read clipboard", r"(?:read|show)(?: me)? (?:my |the )?clipboard", r"what(?:'s| is) (?:on|in) (?:my |the )?clipboard", r"clipboard (?:mein|me|par|pe) kya hai", r"(?:clipboard|क्लिपबोर्ड) (?:में|पर) क्या है")
+def _clipboard(_m):
+    return Step("clipboard", {"action": "read"})
+
+
+@rule(
+    "find in files",
+    r"(?:find|search|show|list|look for)(?: me)?(?: all| the| my)* (?:files|documents|notes) (?:containing|that (?:contain|mention)|which (?:contain|mention)|mentioning|with the (?:words?|text|phrase)|about) [\"']?(.{2,80}?)[\"']?",
+    r"which (?:file|document)s? (?:contains?|mentions?|ha(?:s|ve)) (?:the (?:words?|text) )?[\"']?(.{2,80}?)[\"']?(?: in it)?", r"(?:search|look)(?: inside| in| through) (?:my |the |all )*(?:files|documents|notes) for [\"']?(.{2,80}?)[\"']?",
+    r"(?:kis|kaun ?si|konsi) file (?:mein|me) [\"']?(.{2,60}?)[\"']? (?:likha )?hai", r"(?:meri |sab |sabhi )?files? (?:mein|me) [\"']?(.{2,60}?)[\"']? (?:dhundo|dhoondo|dhundho|khojo|search karo|find karo)",
+    r"(?:किस|कौन ?सी) फ़?ाइल में (.{2,60}?) (?:लिखा )?है", r"(?:मेरी |सब |सभी )?फ़?ाइलों? में (.{2,60}?) (?:खोजो|ढूंढो|ढूँढो|ढूंढ़ो|सर्च करो)",
+)
+def _find_inside(m):
+    return Step("file_search", {"query": m[1], "where": "content"})
+
+
 @rule("find file", r"(?:find|locate|search(?: for)?|look for) (?:my |the |a )?(?:file|files|document|documents|folder)(?: (?:named|called|for))? [\"']?(.{2,80}?)[\"']?", r"(?:find|locate) my ([\w -]{2,40}?)(?: file| document)?", r"([\w .-]{2,60}?) (?:file |naam ki file )(?:dhundo|dhoondo|khojo|find karo)")
 def _find(m):
     return Step("file_search", {"query": m[1]})
@@ -524,6 +548,19 @@ def _tests(_m):
     return Step("project_test", {})
 
 
+@rule("scan project", r"(?:scan|run a (?:security )?scan (?:of|on)|check the security of) (?:this|the|my) (?:project|repo|repository|code|codebase)(?: again)?", r"(?:is |mere |apne )?(?:project|code) (?:ko |ka )?scan (?:karo|kar do)", r"(?:इस |मेरे )?(?:प्रोजेक्ट|कोड) (?:को |का )?स्कैन (?:करो|कर दो)")
+def _scan(_m):
+    return Step("code_scan", {})
+
+
+@rule(
+    "check computer", r"(?:check|look at) (?:this|the|my) (?:computer|pc|laptop) for (?:any )?(?:signs of )?(?:an? )?(?:attacks?|hackers?|intruders?|break-?ins?)", r"(?:is|was|has) my (?:computer|pc|laptop) (?:been )?hacked",
+    r"(?:kya )?mera (?:computer|pc|laptop) hack (?:hua|ho gaya|ho chuka)(?: hai)?(?: kya)?", r"(?:क्या )?मेरा (?:कंप्यूटर|कम्प्यूटर|लैपटॉप|पीसी) हैक (?:हुआ|हो गया|हो चुका)(?: है)?(?: क्या)?",
+)
+def _hacked(_m):
+    return Step("events_check", {"hours": 72})
+
+
 @rule("open", r"(?:open|launch|start|run|fire up)(?: up)? (.{2,80})", r"([\w .+#\u0900-\u097f:/-]{2,60}?) (?:ko |को )?(?:kholo|khol do|kholna|khol|open karo|open kar do|open kardo|chalu karo|start karo|launch karo|खोलो|खोल दो|खोलना|ओपन करो|चालू करो|शुरू करो)", r"(?:kholo|खोलो) (.{2,60})")
 def _open(m):
     if re.match(r"(?:run|start)", m[0]) and re.search(r"\b(?:scan|test|server|build|analysis|script|command|workflow|timer|listening|task|review|conversation|over|again)\b", m[1]):
@@ -531,7 +568,7 @@ def _open(m):
     return open_step(m[1])
 
 
-_NEGATED = re.compile(r"\b(?:don't|do not|dont|never(?! ?mind)|mat|nahi|nahin|mत)\b|(?:^|\s)(?:मत|नहीं)(?:\s|$)")
+_NEGATED = re.compile(r"\b(?:don't|do not|dont|never(?! ?mind)|mat|nahi|nahin)\b|(?:^|\s)(?:मत|नहीं)(?:\s|$)")
 _SPLIT = re.compile(r"\s*(?:,\s*)?(?:\band then\b|\bthen\b|\band\b|\baur phir\b|\baur\b|\bphir\b|और फिर|\sऔर\s|\sफिर\s)\s*")
 
 
@@ -545,12 +582,12 @@ def _match(text: str) -> tuple[str, Intent | Step] | None:
 
 # -- choosing an agent for everything else --------------------------------------------------------------------
 _TOPICS: dict[str, re.Pattern[str]] = {
-    "security": re.compile(r"vulnerab|exploit|\bsecur|pentest|penetration|\bcve\b|\bxss\b|sql ?injection|\bcsrf\b|\bssrf\b|\bidor\b|secrets?\b|nmap|nuclei|burp|malware|phishing|owasp|\bauth(?:entication|orization)? (?:bug|flaw|issue|problem|hole)|threat|\bhack|yara|harden|सुरक्षा|हैक"),
-    "coding": re.compile(r"\bcode\b|\bbug\b|\bfunction|\brefactor|\bcompil|stack ?trace|\bexception\b|\berror\b|\bclass\b|\bapi\b|\bendpoint|\bcommit\b|pull request|\bdiff\b|\bgit\b|\bbranch\b|unit test|\btests?\b|\bdebug|\bbuild\b|spring|django|flask|fastapi|react|angular|\bvue\b|next\.?js|nestjs|express|flutter|docker|kubernetes|\bsql\b|\bquery\b|java\b|python|typescript|javascript|repo(?:sitory)?\b|project|कोड|प्रोजेक्ट"),
+    "security": re.compile(r"vulnerab|exploit|\bsecur|pentest|penetration|\bcve\b|\bxss\b|sql ?injection|\bcsrf\b|\bssrf\b|\bidor\b|secrets?\b|nmap|nuclei|burp|malware|phishing|owasp|\bauth(?:entication|orization)? (?:bug|flaw|issue|problem|hole)|threat|\bhack|\battack|\bvirus|yara|harden|\bscan (?:this|the|my|our|a) (?:project|repo|code|app\b|website|site|computer|network|port|server)|सुरक्षा|हैक"),
+    "coding": re.compile(r"\bcode\b|\bbug\b|\bfunction|\brefactor|\bcompil|stack ?trace|\bexception\b|\berror\b|\bclass\b|\bapi\b|\bendpoint|\bcommit\b|pull request|\bdiff\b|\bgit\b|\bbranch\b|unit test|\btests?\b|\bfix\b|\bfail(?:s|ed|ing)?\b|\bdebug|\bbuild\b|spring|django|flask|fastapi|react|angular|\bvue\b|next\.?js|nestjs|express|flutter|docker|kubernetes|\bsql\b|\bquery\b|java\b|python|typescript|javascript|repo(?:sitory)?\b|project|कोड|प्रोजेक्ट"),
     "vision": re.compile(r"\bscreen\b|screenshot|\bimage\b|\bpicture\b|\blook at\b|what do you see|स्क्रीन|तस्वीर"),
     "desktop": re.compile(r"\bclick|\bbutton\b|\bwindow\b|\bmouse\b|\bdrag\b|\bselect\b|\bmenu\b|\bfill (?:in|out)|\bopen\b|\bclose\b|clipboard|\btype\b|\bapp\b|kholo|band karo|खोलो|बंद"),
     "file": re.compile(r"\bfiles?\b|\bfolders?\b|\bdocument|\bpdf\b|\brename\b|\borgani[sz]e\b|\bdownloads\b|\bresume\b|spreadsheet|\.docx?\b|\.xlsx?\b|\.txt\b|फ़?ाइल|फोल्डर"),
-    "research": re.compile(r"\blatest\b|\bnews\b|\bresearch\b|\bcompare\b|\bfind out\b|\blook up\b|\bwho (?:is|was)\b|\bwhen (?:is|was|did)\b|\bprice of\b|\bwikipedia\b|\bsources?\b|\bonline\b|\bwebsite\b|https?://|खबर|समाचार"),
+    "research": re.compile(r"\blatest\b|\bnews\b|\bresearch\b|\bcompare\b|\bfind out\b(?! (?:why|where|what is wrong|what's wrong))|\blook up\b|\bwho (?:is|was)\b|\bwhen (?:is|was|did)\b|\bprice of\b|\bwikipedia\b|\bsources?\b|\bonline\b|\bwebsite\b|https?://|खबर|समाचार"),
     "memory": re.compile(r"\bremember\b|\bforget\b|what do you know about me|\bmy (?:preference|notes?)|\bnotes?\b|yaad|याद|bhool"),
     "automation": re.compile(r"\bevery (?:day|morning|evening|night|hour|week|weekday|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d+ (?:minutes?|hours?))|\bschedule|\bremind|\bworkflow|\broutine\b|\bautomat|\bwhenever\b|\bwhen a new (?:file|pdf|image|photo|document)|\broz\b|\bhar din\b|हर दिन|रोज़"),
     "models": re.compile(r"\bmodels?\b|\bollama\b|\bprovider\b|\bapi key\b|\bquota\b|\bgemini\b|\blocal only\b|\bswitch to (?:local|cloud)"),

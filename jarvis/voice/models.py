@@ -128,9 +128,9 @@ class SpeechModels:
         await asyncio.to_thread(unpack)
 
     async def _stt(self, size: str, progress: Any) -> None:
-        repo = catalog()["stt"]["repo"].format(size=size)
+        source = catalog()["stt"]
         async with httpx.AsyncClient(follow_redirects=True, timeout=httpx.Timeout(30, read=60)) as client:
-            listing = await client.get(f"https://huggingface.co/api/models/{repo}/tree/main")
+            listing = await client.get(source["list"].format(size=size))
             listing.raise_for_status()
             files = [f for f in listing.json() if f["path"] in _WHISPER_FILES]
             total, finished = sum(f["size"] for f in files), 0
@@ -140,7 +140,7 @@ class SpeechModels:
                 if not (target.is_file() and target.stat().st_size == file["size"]):
                     base = finished
                     await fetch(
-                        f"https://huggingface.co/{repo}/resolve/main/{file['path']}", target, sha256=(file.get("lfs") or {}).get("oid", ""), size=file["size"],
+                        source["file"].format(size=size, name=file["path"]), target, sha256=(file.get("lfs") or {}).get("oid", ""), size=file["size"],
                         progress=lambda done, _t, base=base: progress(base + done, total), client=client,
                     )  # fmt: skip
                 finished += file["size"]

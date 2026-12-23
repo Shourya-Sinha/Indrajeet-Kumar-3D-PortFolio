@@ -56,7 +56,7 @@ class ProjectService:
         row = self._db.one("SELECT * FROM projects WHERE id=?", (project_id,)) if project_id else None
         if row is None:
             names = [p["name"] for p in self.list()] or [p.name for p in self._candidates()[0]]
-            raise ToolError("No project is open. Open one with project_open" + (f"; found: {', '.join(names[:12])}." if names else ", giving its folder."))
+            raise ToolError("No project is open. Open one first" + (f", for example {', '.join(names[:12])}." if names else ", by the path of its folder."))
         self._app.path_policy.check(row["path"])  # the owner may have withdrawn the folder since
         if not Path(row["path"]).is_dir():
             raise ToolError(f"The folder of the open project is gone: {row['path']}.")

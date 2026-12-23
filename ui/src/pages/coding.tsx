@@ -1,6 +1,6 @@
 import { ChevronDown, ChevronRight, File, Folder, FolderOpen, GitBranch, Lock, Play, RefreshCw, Send, Undo2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { api, tool } from '../lib/api';
+import { api, must, tool } from '../lib/api';
 import { bytes, count, took, when } from '../lib/format';
 import { ask, failed, toast, useData, useEvents, useLive } from '../lib/live';
 import { Act, Button, Confirm, Dot, Empty, Field, Head, Loading, Modal, Note, Panel, Tabs, Tag, statusTone } from '../ui/kit';
@@ -46,7 +46,6 @@ function FileView({ path, line, close }: { path: string; line?: number; close: (
 
 function Changes({ list, reload }: { list: M[]; reload: () => void }) {
   const [open, setOpen] = useState('');
-  const act = async (id: string, change: M) => { const r = await tool(id, { change_id: change.id }); if (r.done && !r.ok) throw new Error(r.summary); reload(); };
   if (!list.length) return <Empty>No change was prepared in this project yet. Ask the coding agent below, for example "fix the failing test".</Empty>;
   return (
     <div className="stack">{list.map((c) => { const added = c.files.reduce((n: number, f: M) => n + f.added, 0), removed = c.files.reduce((n: number, f: M) => n + f.removed, 0); const shown = open === c.id || (c.status === 'proposed' && open !== `-${c.id}`); return (
@@ -54,7 +53,7 @@ function Changes({ list, reload }: { list: M[]; reload: () => void }) {
         {shown && <div className="stack" style={{ padding: 14 }}>
           <p className="soft">{c.explanation}</p>
           {c.files.map((f: M) => <div key={f.path}><Diff text={f.diff} height={360} /></div>)}
-          <div className="row wrap">{(c.status === 'proposed' || c.status === 'reverted') && <Act tone="main" run={() => act('change_apply', c)}>Apply to the files</Act>}{c.status === 'proposed' && <Act run={async () => { await api(`/changes/${c.id}/reject`, { method: 'POST' }); reload(); }}>Reject</Act>}{c.status === 'applied' && <Act run={() => act('change_revert', c)}><Undo2 size={14} />Undo</Act>}<span className="small faint">{c.status === 'applied' ? (c.test_run_id ? 'Tests ran after this change.' : 'Not tested since it was applied.') : ''} {when(c.applied_at ?? c.created_at)}</span></div>
+          <div className="row wrap">{(c.status === 'proposed' || c.status === 'reverted') && <Act tone="main" run={() => must('change_apply', { change_id: c.id }).then(reload)}>Apply to the files</Act>}{c.status === 'proposed' && <Act run={async () => { await api(`/changes/${c.id}/reject`, { method: 'POST' }); reload(); }}>Reject</Act>}{c.status === 'applied' && <Act run={() => must('change_revert', { change_id: c.id }).then(reload)}><Undo2 size={14} />Undo</Act>}<span className="small faint">{c.status === 'applied' ? (c.test_run_id ? 'Tests ran after this change.' : 'Not tested since it was applied.') : ''} {when(c.applied_at ?? c.created_at)}</span></div>
         </div>}
       </Panel>); })}</div>
   );
@@ -79,11 +78,11 @@ function Git({ state, reload }: { state: M | null; reload: () => void }) {
   const { data } = useData<M>(state?.files.length ? '/projects/current/diff' : null, ['change.updated', 'tool.finished']);
   const { data: history } = useData<M>(state ? '/projects/current/log' : null, ['tool.finished']);
   if (!state) return <Empty>This folder is not a Git repository, or Git is not installed.</Empty>;
-  const commit = async () => { const r = await tool('git_commit', { message }, 60); if (r.done && !r.ok) throw new Error(r.summary); setMessage(''); toast(r.summary || 'Committing', 'good'); reload(); };
+  const commit = async () => { const r = await must('git_commit', { message }, 60); setMessage(''); toast(r.summary || 'Committing', 'good'); reload(); };
   return (
     <div className="grid">
       <Panel className="w4" title={<span className="row"><GitBranch size={15} />{state.branch}</span>} actions={<span className="small faint">{state.ahead ? `${state.ahead} ahead ` : ''}{state.behind ? `${state.behind} behind` : ''}</span>}>
-        <div className="stack">{state.files.length ? <><ul className="small stack tight" style={{ paddingLeft: 0, listStyle: 'none' }}>{state.files.slice(0, 40).map((f: M) => <li key={f.path} className="row"><Tag tone={f.state === 'new' || f.state === 'added' ? 'good' : f.state === 'deleted' || f.state === 'conflict' ? 'bad' : 'warn'}>{f.state}</Tag><span className="mono cut">{f.path}</span></li>)}</ul><Field label="Message"><textarea rows={2} value={message} onChange={(e) => setMessage(e.target.value)} /></Field><div className="row wrap"><Act tone="main" disabled={message.trim().length < 3} run={commit}>Commit {count(state.files.length, 'file')}</Act><Act run={async () => { const r = await tool('code_review', { target: 'changes' }); setReview(r.content.split('\n\nDiff')[0]); }}>Find suspicious places</Act></div></> : <p className="soft">Everything is committed.</p>}{review && <pre className="out">{review}</pre>}</div>
+        <div className="stack">{state.files.length ? <><ul className="small stack tight" style={{ paddingLeft: 0, listStyle: 'none' }}>{state.files.slice(0, 40).map((f: M) => <li key={f.path} className="row"><Tag tone={f.state === 'new' || f.state === 'added' ? 'good' : f.state === 'deleted' || f.state === 'conflict' ? 'bad' : 'warn'}>{f.state}</Tag><span className="mono cut">{f.path}</span></li>)}</ul><Field label="Message"><textarea rows={2} value={message} onChange={(e) => setMessage(e.target.value)} /></Field><div className="row wrap"><Act tone="main" disabled={message.trim().length < 3} run={commit}>Commit {count(state.files.length, 'file')}</Act><Act run={async () => { const r = await must('code_review', { target: 'changes' }, 60); setReview(r.done ? r.content.split('\n\nDiff')[0] : 'It takes longer than usual. Try again in a moment.'); }}>Find suspicious places</Act></div></> : <p className="soft">Everything is committed.</p>}{review && <pre className="out">{review}</pre>}</div>
       </Panel>
       <div className="w8 stack">{state.files.length > 0 && <Panel title="Changes since the last commit" flush>{data ? <Diff text={data.diff} /> : <Loading />}</Panel>}<Panel title="Last commits"><pre className="out" style={{ margin: 0 }}>{history?.log || 'None.'}</pre></Panel></div>
     </div>
@@ -94,7 +93,7 @@ function OpenProject({ close }: { close?: () => void }) {
   const { data, reload } = useData<M>('/projects', ['project.']);
   const [name, setName] = useState(''), [pick, setPick] = useState(false), [drop, setDrop] = useState<M | null>(null);
   const roots = useLive((s) => s.settings.files?.roots ?? []);
-  const open = async (project: string) => { const r = await tool('project_open', { project }, 60); if (r.done && !r.ok) throw new Error(r.summary); close?.(); };
+  const open = async (project: string) => { await must('project_open', { project }, 60); close?.(); };
   return (
     <div className="stack">
       {!roots.length && <Note tone="warn">JARVIS may not read any folder yet. Allow the folder with your projects first. <a href="#/settings/files">Choose folders</a></Note>}
@@ -111,7 +110,7 @@ export function Coding() {
   const [tab, setTab] = useState<'changes' | 'tests' | 'git' | 'about'>('changes');
   const [file, setFile] = useState(''), [other, setOther] = useState(false), [query, setQuery] = useState(''), [hits, setHits] = useState<M[] | null>(null), [line, setLine] = useState(0), [task, setTask] = useState('');
   if (!data) return error ? <><Head title="Coding Lab" text="Open a project. JARVIS reads it, prepares changes you approve, runs its tests and works with Git." /><Panel className="w8" title="Open a project"><OpenProject /></Panel></> : <Loading />;
-  const search = async () => { const r = await tool('code_search', { query }); setHits([...r.data.symbols.map((s: M) => ({ path: s.path, line: s.line, text: `${s.kind} ${s.name}` })), ...r.data.hits]); };
+  const search = async () => { const r = await must('code_search', { query }, 60); if (r.done) setHits([...r.data.symbols.map((s: M) => ({ path: s.path, line: s.line, text: `${s.kind} ${s.name}` })), ...r.data.hits]); };
   const send = async (words: string) => { await ask(words, 'coding'); setTask(''); location.hash = '#/command'; };
   return (
     <>
