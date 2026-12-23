@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
+import functools
+import inspect
 import os
 import sys
 from types import SimpleNamespace
@@ -9,6 +12,18 @@ from types import SimpleNamespace
 import pytest
 
 os.environ["JARVIS_SECRETS"] = "file"  # never touch the real credential store from tests
+LIMIT_S = 120  # for one test; live tests with real programs take longer and have limits of their own
+
+
+def limited(function):
+    """A test that waits for something that never comes fails at that line, instead of holding up all others."""
+
+    @functools.wraps(function)
+    async def run(*args, **kwargs):
+        async with asyncio.timeout(LIMIT_S):
+            return await function(*args, **kwargs)
+
+    return run
 
 
 def pytest_collection_modifyitems(items):
@@ -24,6 +39,8 @@ def pytest_collection_modifyitems(items):
         for marker, (present, why) in needs.items():
             if item.get_closest_marker(marker) and not present:
                 item.add_marker(pytest.mark.skip(reason=why))
+        if inspect.iscoroutinefunction(getattr(item, "obj", None)) and not any(item.get_closest_marker(m) for m in needs):
+            item.obj = limited(item.obj)
 
 
 @pytest.fixture
@@ -68,8 +85,6 @@ async def app(tmp_path):
 @pytest.fixture
 def approve(app):
     """Answers approval requests in the background, like the owner pressing a button."""
-    import asyncio
-
     tasks = []
 
     def start(yes=True, scope="once"):

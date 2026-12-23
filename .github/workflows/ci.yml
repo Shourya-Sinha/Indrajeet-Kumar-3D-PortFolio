@@ -39,9 +39,11 @@ jobs:
       - run: npm ci && npm run build
         working-directory: ui
       - run: pip install -e ".[voice,browser,security,dev]"
-      - run: python -m pytest --junitxml=report.xml
+      - name: Tests. One that hangs ends them, and the log shows where it was.
+        shell: bash
+        run: python -m pytest -vv -o faulthandler_timeout=400 -o faulthandler_exit_on_timeout=true --junitxml=report.xml 2>&1 | tee pytest.log
       - if: always()
-        run: python .github/report.py windows report.xml
+        run: python .github/report.py windows report.xml pytest.log
 
   install:
     runs-on: windows-latest
@@ -53,36 +55,10 @@ jobs:
       - uses: actions/setup-node@v5
         with: { node-version: "22" }
       - name: Install as the owner would, start from the Start menu entry, ask, update, uninstall
-        shell: powershell
-        run: |
-          $ErrorActionPreference = 'Stop'
-          powershell -ExecutionPolicy Bypass -File install.ps1 -Yes -SkipOllama -Extras browser
-          if ($LASTEXITCODE -ne 0) { throw 'install.ps1 failed' }
-          $jarvis = "$env:LOCALAPPDATA\Programs\JARVIS\bin\jarvis.cmd"
-          & $jarvis --version
-          $link = (New-Object -ComObject WScript.Shell).CreateShortcut("$([Environment]::GetFolderPath('Programs'))\JARVIS.lnk")
-          if (-not (Test-Path ($link.IconLocation -split ',')[0])) { throw 'the icon is missing' }
-          # The entry itself, only without opening a browser window on this machine.
-          Start-Process $link.TargetPath -ArgumentList "$($link.Arguments) --no-browser" -WorkingDirectory $link.WorkingDirectory
-          for ($i = 0; $i -lt 90; $i++) { try { $hello = Invoke-RestMethod http://127.0.0.1:8765/api/hello; break } catch { Start-Sleep 1 } }
-          if ($hello.app -ne 'JARVIS') { Get-Content "$env:LOCALAPPDATA\Jarvis\logs\jarvis.log" -Tail 40; throw 'it did not start' }
-          $page = Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8765/
-          if ($page.Content -notmatch 'JARVIS Control Center' -or $page.Content -notmatch '/assets/') { throw 'the control panel is not part of the installation' }
-          $answer = (& $jarvis ask what time is it) -join ' '
-          Write-Host "Answer: $answer"
-          if ($answer -notmatch 'It is \d\d:\d\d') { throw 'it did not answer' }
-          $status = (& $jarvis ask what is my cpu usage) -join ' '
-          Write-Host "Answer: $status"
-          & $jarvis link
-          & $jarvis autostart on; if (-not (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').JARVIS) { throw 'no autostart entry' }
-          & $jarvis autostart off
-          & $jarvis doctor; $global:LASTEXITCODE = 0
-          powershell -ExecutionPolicy Bypass -File install.ps1 -Yes -SkipOllama -Extras browser
-          if ($LASTEXITCODE -ne 0) { throw 'the update failed' }
-          powershell -ExecutionPolicy Bypass -File uninstall.ps1
-          if (Test-Path "$env:LOCALAPPDATA\Programs\JARVIS") { throw 'files were left behind' }
-          if (-not (Test-Path "$env:LOCALAPPDATA\Jarvis\jarvis.db")) { throw 'the data of the owner is gone' }
-          Write-Host "::notice title=install::installed, started from the Start menu entry, answered: $answer; updated; uninstalled; data kept"
+        shell: bash
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .github/try-install.ps1 2>&1 | tee install.log
+      - if: always()
+        run: python .github/report.py install install.log
 
   scanners:
     runs-on: ubuntu-latest

@@ -31,11 +31,19 @@ PAGES = ("command", "models", "desktop", "coding", "security", "research", "memo
 
 async def serve(app, port):
     api = create_app(app, manage=False)
-    server = uvicorn.Server(uvicorn.Config(api, "127.0.0.1", port, log_level="critical", access_log=False))
+    server = uvicorn.Server(uvicorn.Config(api, "127.0.0.1", port, log_level="critical", access_log=False, timeout_graceful_shutdown=5))
     task = asyncio.create_task(server.serve())
-    while not server.started:
-        await asyncio.sleep(0.01)
+    async with asyncio.timeout(15):
+        while not server.started:
+            assert not task.done(), f"the server did not start on port {port}"
+            await asyncio.sleep(0.01)
     return api, server, task
+
+
+async def end(server, task):
+    server.should_exit = True
+    async with asyncio.timeout(20):
+        await task
 
 
 @pytest.fixture
@@ -62,9 +70,9 @@ async def ui(app, fleet):
         await page.goto(f"{base}/#pair={api.state.sessions.new_code()}")
         await page.wait_for_selector(".frame")
         yield SimpleNamespace(page=page, base=base, port=port, api=api, server=server, task=task, browser=browser, errors=errors, go=lambda name: page.goto(f"{base}/#/{name}"))
-        await browser.close()
-    server.should_exit = True
-    await task
+        async with asyncio.timeout(30):
+            await browser.close()
+    await end(server, task)
     assert not errors, errors
 
 
@@ -166,8 +174,7 @@ class TestCommandCenter:
         await ui.page.locator(".side h2", has_text="Open security findings").wait_for()
 
     async def test_connection_comes_back(self, ui, app, fleet):
-        ui.server.should_exit = True
-        await ui.task
+        await end(ui.server, ui.task)
         await ui.page.get_by_text("Connection lost").wait_for()
         ui.api, ui.server, ui.task = await serve(app, ui.port)
         await ui.page.get_by_text("Connection lost").wait_for(state="detached", timeout=20_000)

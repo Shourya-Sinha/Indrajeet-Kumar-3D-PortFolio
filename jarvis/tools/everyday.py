@@ -83,9 +83,11 @@ async def weather(p: WeatherParams, ctx: ToolContext) -> ToolResult:
     place = p.place.strip() or app.settings.current.owner.city.strip()
     if not place:
         raise ToolError("Which town? You can set yours in Settings > You, then 'weather' is enough.")
-    found = (await _json(app, services.places, "/v1/search", {"name": place, "count": 5, "language": "en", "format": "json"}, "The weather service")).get("results") or []
+    # The service looks only through the names of the language it is asked in.
+    language = "hi" if re.search(r"[\u0900-\u097f]", place) else "en"
+    found = (await _json(app, services.places, "/v1/search", {"name": place, "count": 5, "language": language, "format": "json"}, "The weather service")).get("results") or []
     if not found:
-        raise ToolError(f"The weather service knows no town called '{place}'.")
+        raise ToolError(f"The weather service knows no town called '{place}'. Try {'its English name' if language == 'hi' else 'another spelling'}, or a larger town nearby.")
     spot = found[0]
     data = await _json(app, services.weather, "/v1/forecast", {
         "latitude": spot["latitude"], "longitude": spot["longitude"], "timezone": "auto", "forecast_days": 7 if p.day == "week" else 2, "current": "temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,wind_speed_10m",

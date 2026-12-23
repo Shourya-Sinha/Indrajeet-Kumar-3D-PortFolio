@@ -1,4 +1,4 @@
-"""Everyday functions, among them everything the owner's first JARVIS (Python_Jarvis) could do."""
+"""Small everyday functions: weather, internet, music, media keys, alarms, battery warnings, the camera."""
 
 import asyncio
 import subprocess
@@ -27,7 +27,7 @@ async def use(app, tool, who=OWNER, **args):
 
 
 class TestCommands:
-    """Said or typed, no model needed. Phrases in Hinglish come from the first JARVIS."""
+    """Said or typed, no model needed."""
 
     @pytest.mark.parametrize(
         "text, tool, args",
@@ -59,8 +59,14 @@ class TestCommands:
 def services(app):
     state = {"down": 0, "up": 0}
     page = '<script>var ytInitialData = {"videoRenderer":{"videoId":"dQw4w9WgXcQ"}},{"videoId":"xxxxxxxxxxx"}</script>'
+    names = {("patna", "en"): ("Patna", "Bihar", "India"), ("पटना", "hi"): ("पटना", "बिहार", "भारत")}  # like the real service: only names of the language asked for
+
+    def places(r):
+        found = names.get((r.query_params["name"].lower(), r.query_params["language"]))
+        return JSONResponse({"results": [{**dict(zip(("name", "admin1", "country"), found, strict=True)), "latitude": 25.6, "longitude": 85.1}]} if found else {})
+
     routes = [
-        Route("/v1/search", lambda r: JSONResponse({"results": [{"name": "Patna", "admin1": "Bihar", "country": "India", "latitude": 25.6, "longitude": 85.1}]} if r.query_params["name"].lower() in ("patna", "पटना") else {})),
+        Route("/v1/search", places),
         Route("/v1/forecast", lambda r: JSONResponse({"current": {"temperature_2m": 17.6, "apparent_temperature": 17.1, "relative_humidity_2m": 80, "weather_code": 45, "wind_speed_10m": 5.2}, "daily": {"time": ["2026-12-22", "2026-12-23"], "weather_code": [45, 61], "temperature_2m_max": [22.4, 21.0], "temperature_2m_min": [10.6, 11.2], "precipitation_probability_max": [5, 60]}})),
         Route("/__down", lambda r: (state.update(down=state["down"] + int(r.query_params["bytes"])), Response(bytes(int(r.query_params["bytes"]))))[1]),
         Route("/__up", lambda r: PlainTextResponse("ok"), methods=["POST"]),
@@ -85,7 +91,7 @@ class TestWeather:
         done, _ = await finish(app, "Patna ka mausam kaisa hai", source="voice")
         assert done["text"].startswith("Patna mein abhi 18 degree hai, kohra")
         done, _ = await finish(app, "पटना का मौसम कैसा है", source="voice")
-        assert "अभी 18 डिग्री" in done["text"]
+        assert done["text"].startswith("पटना में अभी 18 डिग्री")
 
     async def test_problems(self, app, services):
         assert "Which town" in (await use(app, "weather")).summary and "no town called" in (await use(app, "weather", place="Nowhere")).summary
@@ -187,7 +193,7 @@ class TestAlarm:
 
 
 async def test_keys_in_compiled_files_are_found(app):
-    """The first JARVIS had its keys in a compiled Python file in a public repository, while the source file was left out."""
+    """A compiled Python file keeps the keys of its source, also where the source itself was left out on purpose."""
     root = app.work / "old"
     (root / "__pycache__").mkdir(parents=True)
     token = "hf_" + "AbCdEfGhIjKlMnOpQrStUvWxYzAbCdEfGh"
@@ -212,7 +218,7 @@ class TestLiveServices:
             result = await use(app, "weather", place=place)
             record_property(f"weather {place}", result.summary)
             assert result.ok, result.summary
-            assert "Patna" in result.summary
+            assert result.summary.startswith(place)
 
     async def test_internet(self, app, record_property):
         info, speed = await use(app, "network_info"), await use(app, "internet_speed")
