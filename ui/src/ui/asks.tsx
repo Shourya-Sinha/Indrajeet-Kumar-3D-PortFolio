@@ -43,8 +43,9 @@ function Ask({ a }: { a: Approval }) {
       </div>
       <footer>
         <Act tone={a.level >= 4 ? 'stop' : 'main'} disabled={!right} run={() => answer(true)}>{a.level >= 4 ? 'Do it' : 'Allow once'}</Act>
-        {a.can_grant && a.run_id && <Act run={() => answer(true, 'run')}>Allow for this task</Act>}
+        {a.can_grant && a.run_id && <Act title={`Covers ${a.covers}`} run={() => answer(true, 'run')}>Allow for this task</Act>}
         <Button onClick={() => void answer(false).catch(() => undefined)}>Decline</Button>
+        {a.can_grant && a.run_id && a.covers && <span className="small faint grow break" style={{ alignSelf: 'center' }}>For this task it covers {a.covers}.</span>}
         <span className="small faint" style={{ marginLeft: 'auto', alignSelf: 'center' }}>{left > 90 ? `${Math.round(left / 60)} min left` : `${left} s left`}</span>
       </footer>
     </section>

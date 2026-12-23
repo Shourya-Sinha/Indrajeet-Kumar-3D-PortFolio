@@ -55,7 +55,7 @@ class PathPolicy:
 
     def is_sensitive(self, path: str) -> bool:
         """Matches the owner's protected patterns against a path, without touching the disk."""
-        parts = [p for p in re.split(r"[\\/]+", path.lower().strip("\"'")) if p]
+        parts = [p.rstrip(". ") or p for p in re.split(r"[\\/]+", path.lower().strip("\"'")) if p]  # Windows ignores dots and spaces at the end of a name
         for pattern in self._settings().files.deny_patterns:
             wanted = [p for p in pattern.lower().split("/") if p]
             for start in range(0, len(parts) - len(wanted) + 1):
@@ -74,10 +74,10 @@ class PathPolicy:
                 raise PolicyDenied("Alternate data streams are not allowed.")
             if any(part.split(".")[0].lower() in _WIN_DEVICES for part in re.split(r"[\\/]+", text)):
                 raise PolicyDenied("Windows device names are not allowed.")
-        path = Path(os.path.expandvars(text)).expanduser()
-        if not path.is_absolute():
-            path = (base or self.default_dir() or Path.home()) / path
         try:
+            path = Path(os.path.expandvars(text)).expanduser()  # fails for ~somebody who does not exist
+            if not path.is_absolute():
+                path = (base or self.default_dir() or Path.home()) / path
             return path.resolve()
         except (OSError, RuntimeError) as exc:
             raise PolicyDenied(f"The path cannot be resolved: {exc}") from exc
@@ -108,9 +108,9 @@ class PathPolicy:
             raise PolicyDenied(f"{path.name} matches a protected pattern (credentials and keys are never opened).")
         return path
 
-    def allowed(self, raw: str, mode: str = "read") -> bool:
+    def allowed(self, raw: str, mode: str = "read", base: Path | None = None) -> bool:
         try:
-            self.check(raw, mode)
+            self.check(raw, mode, base)
             return True
         except PolicyDenied:
             return False

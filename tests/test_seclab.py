@@ -313,7 +313,7 @@ class TestOtherScanners:
         monkeypatch.setattr(engines, "available", lambda e: (True, ""))
         monkeypatch.setattr(engines, "program", lambda e: f"/bin/{e}")
 
-        async def run(argv, cwd=None, on_output=None, good=(0,)):
+        async def run(argv, cwd=None, root=None, on_output=None, good=(0,)):
             calls.append(argv)
             target = next((a for i, a in enumerate(argv) if argv[i - 1] in ("--report-path", "--output-file", "--output", "-output", "-quickout", "-oX")), None)
             key = next((k for k in reports if k in argv), None)

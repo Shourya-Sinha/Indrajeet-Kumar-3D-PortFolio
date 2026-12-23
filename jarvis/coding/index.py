@@ -5,16 +5,14 @@ from __future__ import annotations
 import ast
 import os
 import re
-import shutil
-import subprocess
 import time
 from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
 from ..core.db import Database
-from ..core.process import clean_env
 from ..memory.store import words
+from ..security.repos import git_files
 from ..tools.extract import decode, is_binary
 from ..tools.files import SKIP_DIRS
 
@@ -112,11 +110,9 @@ def split_names(text: str) -> str:
 
 def list_files(root: Path) -> list[str]:
     """Relative paths. In a git repository the ignore rules of the project decide."""
-    if (root / ".git").exists() and (git := shutil.which("git")):
-        done = subprocess.run([git, "-c", "core.quotepath=off", "-c", "core.fsmonitor=false", "ls-files", "-co", "--exclude-standard", "-z"], cwd=root, capture_output=True, timeout=60, check=False, env=clean_env(), stdin=subprocess.DEVNULL, creationflags=0x08000000 if os.name == "nt" else 0)
-        if done.returncode == 0:
-            names = [n for n in done.stdout.decode("utf-8", "replace").split("\0") if n]
-            return [n for n in dict.fromkeys(names) if not any(part.lower() in SKIP_DIRS for part in n.split("/")[:-1])]
+    names = git_files(root, "-co", "--exclude-standard") if (root / ".git").exists() else None
+    if names is not None:
+        return [n for n in dict.fromkeys(names) if not any(part.lower() in SKIP_DIRS for part in n.split("/")[:-1])]
     out = []
     for base, dirs, files in os.walk(root):
         dirs[:] = sorted(d for d in dirs if d.lower() not in SKIP_DIRS and (not d.startswith(".") or d == ".github"))

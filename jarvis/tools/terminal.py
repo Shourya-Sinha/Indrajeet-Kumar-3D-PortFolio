@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import shutil
 import sys
@@ -13,12 +14,11 @@ from pydantic import Field
 from ..core.process import clean_env
 from ..security.commands import classify
 from ..security.levels import EGRESS, EXEC, WRITE, Assessment, Level, PolicyDenied
+from ..security.repos import reading_env
 from .base import Params, Tool, ToolContext, ToolError, ToolResult
 
 if TYPE_CHECKING:
     from ..runtime import Jarvis
-
-_NETWORK = {"curl", "wget", "iwr", "irm", "invoke-webrequest", "invoke-restmethod", "ssh", "scp", "sftp", "ftp", "nc", "ncat", "telnet", "rsync"}
 
 
 class RunParams(Params):
@@ -62,20 +62,23 @@ def working_folder(app: Jarvis, raw: str) -> Path:
     return neutral
 
 
-def assess(p: RunParams, ctx: ToolContext) -> Assessment:
-    folder = working_folder(ctx.app, p.folder)
-    verdict = classify(p.command, ctx.app.path_policy)
+async def assess(p: RunParams, ctx: ToolContext) -> Assessment:
+    app = ctx.app
+    folder = working_folder(app, p.folder)
+    shell = find_shell(app.settings.current.terminal.shell)
+    verdict = await asyncio.to_thread(classify, p.command, app.path_policy, shell[0] if shell else "", folder)  # may look through folders
     if verdict.deny:
         raise PolicyDenied(verdict.deny)
     effects = {EXEC, WRITE} if verdict.level > Level.NORMAL else set()
     origin = ""
-    if verdict.head in _NETWORK:
+    if verdict.network:
         effects.add(EGRESS)
         origin = "an address in the command"
     short = p.command if len(p.command) <= 120 else p.command[:117] + "..."
     return Assessment(
-        verdict.level, f"Run: {short}", str(folder), "" if verdict.level is Level.CRITICAL else f"cmd:{verdict.head}", frozenset(effects), origin,
-        {"command": p.command, "folder": str(folder), "why": verdict.reason}, confirm_phrase=f"run {verdict.head}",
+        verdict.level, f"Run: {short}", str(folder), f"cmd:{p.command.strip()} in {folder}", frozenset(effects), origin,
+        {"command": p.command, "folder": str(folder), "why": verdict.reason},
+        confirm_phrase=f"run {verdict.head}",
     )  # fmt: skip
 
 
@@ -87,8 +90,11 @@ async def terminal_run(p: RunParams, ctx: ToolContext) -> ToolResult:
         raise ToolError(f"The shell '{config.shell}' is not installed.")
     folder = working_folder(app, p.folder)
     limit = p.timeout_s or config.default_timeout_s
+    extra = {"GIT_TERMINAL_PROMPT": "0", "GIT_PAGER": "cat", "PAGER": "cat", "NoDefaultCurrentDirectoryInExePath": "1"}  # cmd: no programs from the folder itself
+    if (await asyncio.to_thread(classify, p.command, app.path_policy, shell[0], folder)).level <= Level.NORMAL:  # not approved by the owner
+        extra |= await asyncio.to_thread(reading_env, folder)
     result = await app.processes.run(
-        shell_argv(*shell, p.command), cwd=str(folder), timeout=limit, env=clean_env(config.keep_env, {"GIT_TERMINAL_PROMPT": "0", "GIT_PAGER": "cat", "PAGER": "cat"}),
+        shell_argv(*shell, p.command), cwd=str(folder), timeout=limit, env=clean_env(config.keep_env, extra),
         on_output=ctx.output,
     )  # fmt: skip
     output = app.secrets.redact(result.output.rstrip())

@@ -257,14 +257,15 @@ class TestTyping:
 
     async def test_typing_into_a_terminal_follows_the_rules_for_commands(self, app, screen, approve):
         screen.window("Windows PowerShell", "WindowsTerminal.exe")
-        assert (await use(app, "type_text", text="git status", submit=True)).ok
+        assert (await use(app, "type_text", text="echo hello", submit=True)).ok
         blocked = await use(app, "type_text", text="Set-MpPreference -DisableRealtimeMonitoring $true", submit=True)
         assert not blocked.ok and "never runs it" in blocked.summary
         approve(False)
         assert not (await use(app, "type_text", text="Remove-Item notes.txt", submit=True)).ok
         assert app.db.one("SELECT level FROM approvals")["level"] == 4
         assert not (await use(app, "press_keys", keys="enter")).ok  # would run whatever is typed there
-        assert screen.typed == "git status"
+        assert not (await use(app, "type_text", text="git status", submit=True)).ok  # nobody knows which folder the window is in
+        assert screen.typed == "echo hello"
 
 
 class TestAfterOutsideContent:

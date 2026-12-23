@@ -674,7 +674,7 @@ def build(app: Jarvis, sessions: Sessions, shutdown: asyncio.Event) -> APIRouter
         from ..coding import git
 
         root = Path(app.projects.current()["path"])
-        return {"diff": app.secrets.redact(await git.must(app, root, "diff", "--no-ext-diff", "--no-textconv", "HEAD", limit=1_000_000))}
+        return {"diff": app.secrets.redact(await git.compare(app, root, "diff", "HEAD", limit=1_000_000))}
 
     @r.get("/projects/current/log")
     async def project_log() -> dict[str, str]:

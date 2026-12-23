@@ -25,6 +25,7 @@ from ..config.paths import data_file
 from ..core.extras import how_to_add
 from ..core.net import guarded_client
 from ..core.process import clean_env
+from ..security.repos import git_files, reading_env
 from .deps import Package, fixed_versions, next_fix, packages_of, severity_of
 from .rules import SECRETS, SEVERITIES, Finding, mask, scan_text
 
@@ -122,12 +123,14 @@ class Engines:
         return text
 
     @staticmethod
-    def _env() -> dict[str, str]:
-        return clean_env(extra={"SEMGREP_ENABLE_VERSION_CHECK": "0", "SEMGREP_SEND_METRICS": "off", "TRIVY_DISABLE_TELEMETRY": "true", "TRIVY_SKIP_VERSION_CHECK": "true", "TRIVY_NO_PROGRESS": "true"})
+    def _env(root: Path | None = None) -> dict[str, str]:
+        """Scanners call Git themselves, so what the scanned repository names in its settings is switched off for them too."""
+        quiet = reading_env(root if root.is_dir() else root.parent) if root else {}
+        return clean_env(extra={**quiet, "SEMGREP_ENABLE_VERSION_CHECK": "0", "SEMGREP_SEND_METRICS": "off", "TRIVY_DISABLE_TELEMETRY": "true", "TRIVY_SKIP_VERSION_CHECK": "true", "TRIVY_NO_PROGRESS": "true"})
 
-    async def _run(self, argv: list[str], cwd: Path | None = None, on_output: Callable[[str], None] | None = None, good: tuple[int, ...] = (0,)) -> str:
+    async def _run(self, argv: list[str], cwd: Path | None = None, root: Path | None = None, on_output: Callable[[str], None] | None = None, good: tuple[int, ...] = (0,)) -> str:
         limit = self._app.settings.current.security_lab.scan_timeout_s
-        result = await self._app.processes.run(argv, cwd=str(cwd) if cwd else None, timeout=limit, env=self._env(), on_output=on_output, limit=20_000_000)
+        result = await self._app.processes.run(argv, cwd=str(cwd) if cwd else None, timeout=limit, env=await asyncio.to_thread(self._env, root), on_output=on_output, limit=20_000_000)
         if result.timed_out:
             raise EngineTimeout(f"It took longer than {limit:.0f} s and was stopped.")
         if result.exit_code not in good:
@@ -163,15 +166,9 @@ class Engines:
 
     def _committed_secrets(self, root: Path) -> list[Finding]:
         """Key and .env files that git tracks. They are reported by name; their content is never opened."""
-        git = shutil.which("git")
-        if git is None or not (root / ".git").exists():
-            return []
-        import subprocess
-
-        done = subprocess.run([git, "-c", "core.quotepath=off", "ls-files", "-z"], cwd=root, capture_output=True, timeout=60, check=False, env=clean_env(), stdin=subprocess.DEVNULL, creationflags=0x08000000 if os.name == "nt" else 0)
         out = []
-        for name in done.stdout.decode("utf-8", "replace").split("\0"):
-            if name and self._app.path_policy.is_sensitive(name) and not re.search(r"(?i)\.(?:example|sample|template|dist)$", name):
+        for name in (git_files(root) or []) if (root / ".git").exists() else []:
+            if self._app.path_policy.is_sensitive(name) and not re.search(r"(?i)\.(?:example|sample|template|dist)$", name):
                 out.append(Finding("secret-file-in-git", "Protected file is part of the Git repository", "high", "high", "secret", name, 0, f"{name} is tracked by Git", "Run 'git rm --cached' for it, add it to .gitignore, and replace the keys in it: they stay in the history.", CWE.format(538)))
             elif re.search(r"(?i)\.(?:pyc|class|db|sqlite3?|pkl|jar|dll|exe)$", name):
                 out += self._keys_in_binary(root, name)
@@ -196,7 +193,7 @@ class Engines:
         with tempfile.TemporaryDirectory(prefix="jarvis-scan-") as tmp:
             report = Path(tmp) / "report.json"
             # Exit code 1 only says that something was found.
-            await self._run([self.program("semgrep") or "semgrep", "scan", "--metrics=off", "--disable-version-check", "--json", f"--output={report}", "--quiet", "--timeout=20", "--max-target-bytes=1500000", *configs, str(root)], good=(0, 1))
+            await self._run([self.program("semgrep") or "semgrep", "scan", "--metrics=off", "--disable-version-check", "--json", f"--output={report}", "--quiet", "--timeout=20", "--max-target-bytes=1500000", *configs, str(root)], root=root, good=(0, 1))
             data = json.loads(report.read_text(encoding="utf-8")) if report.exists() else {}
         if not data.get("results") and any(e.get("level") == "error" and not e.get("path") for e in data.get("errors", [])):
             raise EngineError(str(data["errors"][0].get("message") or data["errors"][0].get("long_msg") or "Semgrep reported an error.")[:300])
@@ -230,7 +227,7 @@ class Engines:
             modes = ["dir", *(["git"] if (root / ".git").exists() else [])]
             for mode in modes:
                 report = Path(tmp) / f"{mode}.json"
-                await self._run([exe, mode, str(root), "--report-format", "json", "--report-path", str(report), "--redact", "--exit-code", "0", "--no-banner"])
+                await self._run([exe, mode, str(root), "--report-format", "json", "--report-path", str(report), "--redact", "--exit-code", "0", "--no-banner"], root=root)
                 for r in json.loads(report.read_text(encoding="utf-8") or "[]") if report.exists() else []:
                     name = os.path.relpath(r["File"], root).replace("\\", "/") if os.path.isabs(r["File"]) else r["File"].replace("\\", "/")
                     commit = r.get("Commit", "")
@@ -249,7 +246,7 @@ class Engines:
         with tempfile.TemporaryDirectory(prefix="jarvis-scan-") as tmp:
             report = Path(tmp) / "report.json"
             # 1: something was found. 128: no packages in this folder.
-            await self._run([self.program("osv-scanner") or "osv-scanner", "scan", "source", "-r", "--format", "json", "--output-file", str(report), str(root)], good=(0, 1, 128))
+            await self._run([self.program("osv-scanner") or "osv-scanner", "scan", "source", "-r", "--format", "json", "--output-file", str(report), str(root)], root=root, good=(0, 1, 128))
             data = json.loads(report.read_text(encoding="utf-8") or "{}") if report.exists() else {}
         for result in data.get("results") or []:
             source = result["source"]["path"]
@@ -331,7 +328,7 @@ class Engines:
         scanners = [s for s, on in (("vuln", "dependencies" in kinds or image), ("misconfig", "config" in kinds)) if on]
         with tempfile.TemporaryDirectory(prefix="jarvis-scan-") as tmp:
             report = Path(tmp) / "report.json"
-            await self._run([exe, "image" if image else "fs", "--format", "json", "--output", str(report), "--quiet", "--scanners", ",".join(scanners), str(target)])
+            await self._run([exe, "image" if image else "fs", "--format", "json", "--output", str(report), "--quiet", "--scanners", ",".join(scanners), str(target)], root=None if image else Path(target))
             data = json.loads(report.read_text(encoding="utf-8") or "{}") if report.exists() else {}
         out: list[Finding] = []
         for result in data.get("Results") or []:

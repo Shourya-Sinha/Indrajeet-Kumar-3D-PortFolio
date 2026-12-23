@@ -334,10 +334,14 @@ class WindowsBackend:
     def focused(self) -> Element | None:
         import comtypes
 
-        try:
-            return self._element(self._uia.GetFocusedElement(), cached=False)
-        except (comtypes.COMError, ValueError):
-            return None
+        for attempt in range(3):
+            try:
+                return self._element(self._uia.GetFocusedElementBuildCache(self._request()))
+            except (comtypes.COMError, ValueError):
+                return None
+            except OSError:  # Windows itself can stumble over a field that is just being replaced
+                time.sleep(0.05 * (attempt + 1))
+        return None
 
     def _text_sources(self, handle: int) -> list[Any]:
         import comtypes

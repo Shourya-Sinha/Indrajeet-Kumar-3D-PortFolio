@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from jarvis.agents.intent import parse
+from jarvis.agents.intent import SPOKEN, parse
 from jarvis.voice.listen import LocalStt, loops
 from jarvis.voice.repair import PHRASES, is_command, understood
 
@@ -14,19 +14,19 @@ from jarvis.voice.repair import PHRASES, is_command, understood
     ("डाउनलोड खोल्डर खोलो।", "path_open", {"path": "~/Downloads"}), ("Download Folder Holo", "path_open", {"path": "~/Downloads"}), ("download folder color", "path_open", {"path": "~/Downloads"}),
     ("सईव बतन पर क्लिक करो।", "ui_click", {"name": "save"}), ("सेव बटन पर लेक करो", "ui_click", {"name": "save"}), ("टेस्चलो।", "project_test", {}),
     ("पाबर्शें में गिट स्तीतस चेख करो।", "terminal_run", {"command": "git status"}), ("स्प्रीन पर क्या है?", "screen_look", None), ("Open VS Code.", "app_open", {"name": "vs code"}),
-    ("OpenTask Manager", "app_open", {"name": "task manager"}), ("Open File Explorer", "app_open", {"name": "file explorer"}),
+    ("OpenTask Manager", "app_open", {"name": "task manager"}), ("Check Git status and PowerShell", "terminal_run", {"command": "git status"}), ("Open File Explorer", "app_open", {"name": "file explorer"}),
 ])  # fmt: skip
 def test_misheard_commands(heard, tool, args):
     _, intent = understood(heard)
     assert [s.tool for s in intent.steps] == [tool] and (args is None or intent.steps[0].args == args)
 
 
-@pytest.mark.parametrize("heard", ["सब कुछ बंद करो।", "सब कोछ बन्द करो", "सब कुष बन्द करो", "सब रोग तो", "Stop everything."])
+@pytest.mark.parametrize("heard", ["सब कुछ बंद करो।", "सब कोछ बन्द करो", "सब कुष बन्द करो", "सब रोग तो", "सब जोग डो।", "Stop everything."])
 def test_stopping_everything_is_recognized_however_it_is_written(heard):
     assert understood(heard)[1].control == "stop"
 
 
-@pytest.mark.parametrize("text", ["कर दिल्ली में मोसम कैसा रहेगा?", "सलमान को बुलाओ", "मुझे एक कविता सुनाओ", "मेरी जावा प्रोजेक्त में बग ढूंढो", "What is the capital of France?", "The colour of the folder is red", "explain this function"])
+@pytest.mark.parametrize("text", ["कर दिल्ली में मोसम कैसा रहेगा?", "सलमान को बुलाओ", "मुझे एक कविता सुनाओ", "सब ठीक है", "सब जोड़ दो", "सब लोग कहाँ हैं", "मेरी जावा प्रोजेक्त में बग ढूंढो", "What is the capital of France?", "The colour of the folder is red", "explain this function"])
 def test_ordinary_sentences_are_left_alone(text):
     meant, intent = understood(text)
     assert meant == text and not intent.steps and not intent.control
@@ -35,6 +35,19 @@ def test_ordinary_sentences_are_left_alone(text):
 def test_a_correct_command_is_never_changed():
     for text in ("close spotify", "open blender", "स्लैक बंद करो", "volume 20", "click the Save button"):
         assert understood(text) == (text, parse(text))
+
+
+@pytest.mark.parametrize("text", ["ज़ूम बंद करो", "स्लैक बंद करो", "स्पॉटिफ़ाई बंद करो", "म्यूज़िक बंद करो", "कैमरा बंद करो", "कैमरे को बंद करो", "लाइट बंद करो", "कमरा बंद करो", "कम्प्यूटर को बांध करो"])
+def test_closing_one_thing_never_stops_or_shuts_down_everything(text):
+    intent = understood(text)[1]
+    assert not intent.control and not any(s.tool == "power" for s in intent.steps)
+
+
+def test_programs_named_in_hindi_script_open_the_right_one():
+    for name, program in SPOKEN.items():
+        if not name.isascii():
+            assert understood(f"{name} खोलो")[1].steps == parse(f"open {program}").steps, name
+    assert not understood("प्रोंखोलो।")[1].steps  # was "क्रोम खोलो". Nothing is better than the wrong program.
 
 
 def test_every_phrase_is_a_command_and_none_is_critical():

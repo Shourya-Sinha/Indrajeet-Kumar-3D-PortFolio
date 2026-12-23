@@ -14,7 +14,7 @@ export type Run = {
 };
 export type Approval = {
   id: string; run_id: string | null; call_id: string; tool: string; level: number; level_name: string; summary: string; target: string; reason: string; detail: Record<string, any>;
-  can_grant: boolean; confirm_phrase: string; source: string; requested_at: number; expires_at: number; status: string;
+  can_grant: boolean; covers: string; confirm_phrase: string; source: string; requested_at: number; expires_at: number; status: string;
 };
 export type Voice = { state: string; mode: string; muted: boolean; microphone: boolean; audio: string; browser_connected: boolean; problem: string; wake_phrases: string[]; hotkeys: Record<string, string> | string[]; hotkey_problems: string[] };
 export type Sample = Record<string, number | boolean>;
@@ -26,7 +26,7 @@ export type Boot = {
 export type Event = { seq: number; ts: number; type: string; data: Record<string, any> };
 
 type State = {
-  phase: 'loading' | 'pair' | 'ready'; connected: boolean; boot: Boot | null; settings: Record<string, any>; estop: { active: boolean; reason: string; since: number | null }; approvals: Approval[]; grants: { tool: string; expires_at: number }[];
+  phase: 'loading' | 'pair' | 'ready'; connected: boolean; boot: Boot | null; settings: Record<string, any>; estop: { active: boolean; reason: string; since: number | null }; approvals: Approval[]; grants: { tool: string; covers: string; expires_at: number }[];
   voice: Voice | null; level: number; draft: string; heard: string; saying: string; sample: Sample; samples: Sample[]; runs: Run[]; conversation: string | null; actions: Step[]; toasts: Toast[];
   downloads: Record<string, Record<string, any>>; scans: Record<string, Record<string, any>>;
 };

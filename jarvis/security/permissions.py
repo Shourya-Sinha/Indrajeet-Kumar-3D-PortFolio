@@ -76,9 +76,23 @@ class Approval:
             "id": self.id, "run_id": self.run_id, "call_id": self.call_id, "tool": self.tool, "level": int(self.level),
             "level_name": LEVEL_NAMES[self.level], "summary": self.summary, "target": self.target, "reason": self.reason,
             "detail": self.detail, "digest": self.digest, "can_grant": bool(self.grant_key) and self.level < Level.CRITICAL,
+            "covers": covers(self.grant_key) if self.grant_key else "",
             "confirm_phrase": self.confirm_phrase, "source": self.source, "requested_at": self.requested_at,
             "expires_at": self.expires_at, "status": self.status, "scope": self.scope, "decided_at": self.decided_at,
         }  # fmt: skip
+
+
+_COVERS = {
+    "cmd": "running exactly this again: {}", "write": "changing files in {}", "app": "opening {}", "open": "opening {}", "web": "opening {}", "window": "{} for any window",
+    "mouse": "the mouse in {}", "type": "typing into {}", "keys": "pressing keys in {}", "browser": "using {} in the browser", "play": "playing on {}", "clipboard": "the clipboard",
+    "search": "searching the web", "scroll": "scrolling",
+}  # fmt: skip
+
+
+def covers(key: str) -> str:
+    """What a permission that lasts covers, in words for the owner."""
+    kind, _, what = key.partition(":")
+    return _COVERS.get(kind, "{}").format(what) or key
 
 
 def digest_of(tool: str, args: dict[str, Any]) -> str:
@@ -167,7 +181,7 @@ class PermissionEngine:
 
     def grants(self) -> list[dict[str, Any]]:
         cutoff = time.time()
-        return [{"tool": g.tool, "key": g.key, "run_id": g.run_id, "expires_at": g.expires_at} for g in self._grants if g.expires_at > cutoff]
+        return [{"tool": g.tool, "key": g.key, "covers": covers(g.key), "run_id": g.run_id, "expires_at": g.expires_at} for g in self._grants if g.expires_at > cutoff]
 
     def revoke_all(self, actor: str = "owner") -> int:
         count = len(self.grants())

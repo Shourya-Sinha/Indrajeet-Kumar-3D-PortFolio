@@ -71,7 +71,7 @@ function Findings() {
 
 function Grants() {
   const grants = useLive((s) => s.grants);
-  return <Panel title="Allowed without asking" actions={grants.length ? <Act small run={() => api('/grants', { method: 'DELETE' })} done="All permissions were withdrawn">Withdraw all</Act> : undefined}>{grants.length ? <ul className="small stack tight" style={{ paddingLeft: 16 }}>{grants.map((g, i) => <li key={i}>{g.tool.replace(/_/g, ' ')} <span className="faint">until {when(g.expires_at)}</span></li>)}</ul> : <p className="small soft">Nothing. JARVIS asks before every elevated action.</p>}</Panel>;
+  return <Panel title="Allowed without asking" actions={grants.length ? <Act small run={() => api('/grants', { method: 'DELETE' })} done="All permissions were withdrawn">Withdraw all</Act> : undefined}>{grants.length ? <ul className="small stack tight" style={{ paddingLeft: 16 }}>{grants.map((g, i) => <li key={i} className="break">{g.covers || g.tool.replace(/_/g, ' ')} <span className="faint">until {when(g.expires_at)}</span></li>)}</ul> : <p className="small soft">Nothing. JARVIS asks before every elevated action.</p>}</Panel>;
 }
 
 const PANELS: [string, string, () => ReactNode][] = [['now', 'What JARVIS is doing', Now], ['system', 'This computer', System], ['models', 'Models', ModelList], ['agenda', 'Coming up', Agenda], ['grants', 'Allowed without asking', Grants], ['findings', 'Open security findings', Findings]];

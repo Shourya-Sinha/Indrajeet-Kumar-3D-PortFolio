@@ -1,20 +1,22 @@
-"""Git, with fixed arguments. Hooks, pagers and credential prompts of a project never run for reading."""
+"""Git, with fixed arguments. Nothing that a repository names in its own settings is started for reading."""
 
 from __future__ import annotations
 
+import asyncio
 import re
 import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ..core.process import clean_env
+from ..security.levels import PolicyDenied
+from ..security.repos import reading_env
 from ..tools.base import ToolError
 
 if TYPE_CHECKING:
     from ..runtime import Jarvis
 
-# A repository can name programs to run in its own config. These switches turn that off.
-_QUIET = ["-c", "core.pager=cat", "-c", "core.fsmonitor=false", "-c", "core.quotepath=off", "-c", "diff.external=", "-c", "color.ui=never", "--no-optional-locks"]
+_QUIET = ["-c", "core.pager=cat", "-c", "core.quotepath=off", "-c", "color.ui=never", "--no-optional-locks"]
 _REF = re.compile(r"^(?!-)[\w./@^~{}-]{1,200}$")
 
 
@@ -32,8 +34,8 @@ async def git(app: Jarvis, folder: Path, *args: str, timeout: float = 60, limit:
     exe = shutil.which("git")
     if exe is None:
         raise ToolError("Git is not installed. Get it from git-scm.com.")
-    env = clean_env(app.settings.current.terminal.keep_env, {"GIT_TERMINAL_PROMPT": "0", "GIT_PAGER": "cat", "GIT_EXTERNAL_DIFF": "", "LC_ALL": "C"})
-    env.pop("GIT_EXTERNAL_DIFF")
+    env = clean_env(app.settings.current.terminal.keep_env, {"GIT_TERMINAL_PROMPT": "0", "GIT_PAGER": "cat", "LC_ALL": "C", **(await asyncio.to_thread(reading_env, folder) if quiet else {})})
+    env.pop("GIT_EXTERNAL_DIFF", None)
     result = await app.processes.run([exe, *(_QUIET if quiet else ()), *args], cwd=str(folder), timeout=timeout, env=env, limit=limit, stdin=stdin)
     return result.exit_code if result.exit_code is not None else -1, result.output
 
@@ -48,13 +50,24 @@ async def must(app: Jarvis, folder: Path, *args: str, **options: Any) -> str:
     return out
 
 
+async def compare(app: Jarvis, folder: Path, *what: str, path: str = "", limit: int = 400_000) -> str:
+    """The output of `git diff` or `git show`, for this folder only and without the files the owner protects."""
+    hidden = [f":(exclude,icase,glob)**/{p.strip('/')}{end}" for p in app.settings.current.files.deny_patterns for end in ("", "/**")]
+    return await must(app, folder, what[0], "--no-ext-diff", "--no-textconv", "--relative", *what[1:], "--", path or ".", *hidden, limit=limit)
+
+
 async def state(app: Jarvis, folder: Path) -> dict[str, Any] | None:
     """Branch, distance to the remote and changed files. None outside a repository."""
     if not installed():
         return None
-    code, out = await git(app, folder, "status", "--porcelain=v2", "--branch", "--untracked-files=normal", "-z", timeout=20)
+    try:
+        code, above = await git(app, folder, "rev-parse", "--show-prefix", timeout=20)  # the project can be a folder inside a repository
+        code, out = await git(app, folder, "status", "--porcelain=v2", "--branch", "--untracked-files=normal", "-z", "--", ".", timeout=20) if code == 0 else (code, "")
+    except PolicyDenied:
+        return None
     if code != 0:
         return None
+    above = above.rstrip("\r\n")
     info: dict[str, Any] = {"branch": "", "commit": "", "upstream": "", "ahead": 0, "behind": 0, "files": []}
     parts = iter(out.split("\0"))
     for part in parts:
@@ -78,6 +91,8 @@ async def state(app: Jarvis, folder: Path) -> dict[str, Any] | None:
             info["files"].append({"path": fields[-1], "state": {"M": "modified", "A": "added", "D": "deleted", "R": "renamed", "C": "copied", "T": "type changed"}.get(letter, letter), "staged": code_[0] != "."})
             if renamed:
                 next(parts, "")  # the old name follows
+    for file in info["files"]:
+        file["path"] = file["path"].removeprefix(above)
     return info
 
 

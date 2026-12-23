@@ -82,6 +82,9 @@ SPOKEN = {
     "गूगल क्रोम": "chrome", "नोटपैड": "notepad", "यूट्यूब": "youtube", "यू ट्यूब": "youtube", "जीमेल": "gmail", "गूगल": "google", "कैलकुलेटर": "calculator",
     "फेसबुक": "facebook", "व्हाट्सएप": "whatsapp", "व्हाट्सऐप": "whatsapp", "सेटिंग्स": "settings", "सेटिंग": "settings", "टर्मिनल": "terminal", "ब्राउज़र": "browser",
     "एक्सेल": "excel", "वर्ड": "word", "पावरशेल": "powershell", "फ़ाइल एक्सप्लोरर": "file explorer", "पेंट": "paint", "गिटहब": "github", "power shell": "powershell",
+    "ज़ूम": "zoom", "जूम": "zoom", "स्पॉटिफ़ाई": "spotify", "स्पॉटिफाई": "spotify", "टीम्स": "teams", "टेलीग्राम": "telegram", "इंस्टाग्राम": "instagram", "लिंक्डइन": "linkedin", "डिस्कॉर्ड": "discord", "स्लैक": "slack",
+    "एज": "edge", "फ़ायरफ़ॉक्स": "firefox", "फायरफॉक्स": "firefox", "आउटलुक": "outlook", "पावरपॉइंट": "powerpoint", "वीएलसी": "vlc", "वी एल सी": "vlc", "कैमरा": "camera", "फ़ोटोज़": "photos", "टास्क मैनेजर": "task manager",
+    "कंट्रोल पैनल": "control panel", "एंड्रॉइड स्टूडियो": "android studio", "पोस्टमैन": "postman", "डॉकर": "docker", "एक्लिप्स": "eclipse",
 }  # fmt: skip
 
 # Buttons are labelled in English, but named in Hindi script.
@@ -511,7 +514,7 @@ def _timer(m):
     return Step("reminder_set", {"text": text, "when": f"in {length}", "alarm": True})
 
 
-@rule("git status", r"(?:check|show|run|what(?:'s| is))? ?(?:me )?(?:the |my )?git status(?: (?:in|on|using|from) (?:the )?(?:powershell|terminal|cmd|command prompt))?|git (?:ka )?status (?:dikhao|batao|check karo|दिखाओ|बताओ)|(?:(?:पावरशेल|टर्मिनल) में )?गिट स्टेटस (?:दिखाओ|बताओ|चेक करो)")
+@rule("git status", r"(?:check|show|run|what(?:'s| is))? ?(?:me )?(?:the |my )?git status(?: (?:in|and|on|using|from) (?:the )?(?:powershell|terminal|cmd|command prompt))?|git (?:ka )?status (?:dikhao|batao|check karo|दिखाओ|बताओ)|(?:(?:पावरशेल|टर्मिनल) में )?गिट स्टेटस (?:दिखाओ|बताओ|चेक करो)")
 def _git(_m):
     return Step("terminal_run", {"command": "git status"})
 

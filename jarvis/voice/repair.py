@@ -71,8 +71,9 @@ def _word(word: str, last: bool) -> str:
 
 
 @lru_cache(maxsize=1)
-def _phrases() -> list[tuple[str, str]]:
-    return [(p, sound_key(p.replace(" ", ""))) for p in PHRASES]
+def _phrases() -> list[tuple[str, str, float]]:
+    """Each phrase with how it sounds and how close a text must come. Stopping is easier to say: a needless stop does no harm."""
+    return [(p, sound_key(p.replace(" ", "")), 0.8 if parse(p).control == "stop" else 0.86) for p in PHRASES]
 
 
 @lru_cache(maxsize=1)
@@ -102,9 +103,10 @@ def candidates(text: str) -> list[str]:
     fixed = re.sub(r"\b(" + "|".join(_NUMBERS) + r")(?= (?:प्रतिशत|परसेंट)|$)", lambda m: str(_NUMBERS[m[1]]), fixed)
     fixed = re.sub(r"(बटन पर) \S*ल\S*क (करो)$", r"\1 क्लिक \2", fixed)
     key = sound_key(plain.replace(" ", ""))
-    score, phrase = max((_similar(key, k), p) for p, k in _phrases())
+    score, phrase, enough = max((_similar(key, k), p, least) for p, k, least in _phrases())
     out = [fixed]
-    if len(key) >= 4 and score >= 0.86:
+    everything = not phrase.startswith("सब") or sound_key(found[0]).startswith("सब")  # "ज़ूम बंद करो" sounds much like "सब बंद करो"
+    if len(key) >= 4 and score >= enough and everything:
         out.insert(0, phrase)
     return [c for c in (*out, _name_before(fixed)) if c]
 
@@ -121,6 +123,8 @@ def understood(text: str) -> tuple[str, Intent]:
         if option == text:
             continue
         second = parse(option)
+        if any(step.tool == "power" for step in second.steps):
+            continue  # a sound-alike never shuts the computer down
         if second.control or (second.steps and (second.rule not in _ANY_NAME or not re.search(r"[\u0900-\u097f]", str(second.steps[0].args)))):
             return option, second
     return text, first

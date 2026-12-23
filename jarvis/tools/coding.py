@@ -212,10 +212,8 @@ async def git_info(p: GitParams, ctx: ToolContext) -> ToolResult:
     app = ctx.app
     project = app.projects.current()
     root = Path(project["path"])
-    path = []
-    if p.path:
-        inside = app.path_policy.check(p.path, base=root)
-        path = ["--", inside.relative_to(root).as_posix()]
+    inside = app.path_policy.check(p.path, base=root).relative_to(root).as_posix() if p.path else ""
+    path = ["--", inside] if inside else []
     ref = [g.check_ref(p.ref)] if p.ref else []
     data: dict[str, Any] = {}
     if p.what == "status":
@@ -236,10 +234,10 @@ async def git_info(p: GitParams, ctx: ToolContext) -> ToolResult:
         text = await g.must(app, root, "blame", "--date=short", *ref, *path)
         summary = f"Line history of {p.path}"
     elif p.what == "show":
-        text = await g.must(app, root, "show", "--stat", "--patch", "--no-ext-diff", "--no-textconv", *(ref or ["HEAD"]), *path)
+        text = await g.compare(app, root, "show", "--stat", "--patch", *(ref or ["HEAD"]), path=inside)
         summary = f"Commit {p.ref or 'HEAD'}"
     else:
-        text = await g.must(app, root, "diff", "--no-ext-diff", "--no-textconv", *(ref or ["HEAD"]), *path)
+        text = await g.compare(app, root, "diff", *(ref or ["HEAD"]), path=inside)
         summary = f"Changes against {p.ref or 'the last commit'}: {len(parse_diff(text))} files"
     data["text"] = text[:60_000]
     return ToolResult(summary, app.secrets.redact(text[:30_000]) or "Nothing.", data, untrusted=f"project {project['name']}", private=_private(project))
@@ -301,7 +299,7 @@ async def _default_branch(app: Jarvis, root: Path) -> str:
 
 
 async def _diff_for(app: Jarvis, root: Path, target: str) -> tuple[str, str]:
-    plain = ["diff", "--no-ext-diff", "--no-textconv", "--unified=6"]
+    context, plain = "--unified=6", ["diff", "--no-ext-diff", "--no-textconv", "--unified=6"]
     word = target.strip()
     if number := _pull_request(word):
         exe = shutil.which("gh")
@@ -310,27 +308,28 @@ async def _diff_for(app: Jarvis, root: Path, target: str) -> tuple[str, str]:
         result = await app.processes.run([exe, "pr", "diff", number, "--color=never"], cwd=str(root), timeout=60, limit=2_000_000)
         if result.exit_code:
             raise ToolError(f"The pull request could not be read: {result.output.strip()[-300:]}")
-        return result.output, f"pull request {number}"
+        parts = re.split(r"(?m)^(?=diff --git )", result.output)
+        return "".join(part for part in parts if not any(app.path_policy.is_sensitive(name) for name in re.findall(r"(?m)^(?:diff --git |--- |\+\+\+ |rename (?:from|to) )(.+)", part))), f"pull request {number}"
     if word in ("", "changes", "working tree"):
         has_commits = (await g.git(app, root, "rev-parse", "--verify", "-q", "HEAD"))[0] == 0
-        diff = await g.must(app, root, *plain, "HEAD" if has_commits else "--cached", limit=2_000_000)
+        diff = await g.compare(app, root, "diff", context, "HEAD" if has_commits else "--cached", limit=2_000_000)
         state = await g.state(app, root)
         for file in [f["path"] for f in (state or {"files": []})["files"] if f["state"] == "new" and not f["path"].endswith("/")][:20]:
             if language_of(file) and not app.path_policy.is_sensitive(file):
                 diff += (await g.git(app, root, *plain, "--no-index", "--", "/dev/null", file, limit=200_000))[1]
         return diff, "your uncommitted changes"
     if word == "staged":
-        return await g.must(app, root, *plain, "--cached", limit=2_000_000), "the staged changes"
+        return await g.compare(app, root, "diff", context, "--cached", limit=2_000_000), "the staged changes"
     if word == "branch":
         base = await _default_branch(app, root)
-        return await g.must(app, root, *plain, f"{base}...HEAD", limit=2_000_000), f"this branch compared with {base}"
+        return await g.compare(app, root, "diff", context, f"{base}...HEAD", limit=2_000_000), f"this branch compared with {base}"
     if (root / word).is_file():
         path = app.path_policy.check(word, base=root)
         return (await g.git(app, root, *plain, "--no-index", "--", "/dev/null", path.relative_to(root).as_posix(), limit=600_000))[1], word
     ref = g.check_ref(word)
     if ".." in ref:
-        return await g.must(app, root, *plain, ref, limit=2_000_000), ref
-    return await g.must(app, root, "show", "-m", "--first-parent", "--format=", *plain[1:], ref, limit=2_000_000), f"commit {ref}"
+        return await g.compare(app, root, "diff", context, ref, limit=2_000_000), ref
+    return await g.compare(app, root, "show", "-m", "--first-parent", "--format=", context, ref, limit=2_000_000), f"commit {ref}"
 
 
 async def code_review(p: ReviewParams, ctx: ToolContext) -> ToolResult:
