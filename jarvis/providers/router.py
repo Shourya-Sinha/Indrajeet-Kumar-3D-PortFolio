@@ -304,7 +304,7 @@ class ModelRouter:
         if policy != "ask":
             return policy == "allow"
         permissions = self._app.permissions
-        if permissions.has_grant("cloud_share", provider.id, who.run_id):
+        if permissions.has_grant("cloud_share", f"share:{provider.id}", who.run_id):
             return True
         refused: set[str] = memory.setdefault("cloud_refused", set())
         if provider.id in refused:
@@ -317,7 +317,7 @@ class ModelRouter:
         what = ", ".join(new[:4]) + (f" and {len(new) - 4} more" if len(new) > 4 else "")
         name = f"{provider.name}'s cloud servers" if provider.locality == "local" else provider.name
         assessment = Assessment(
-            Level.ELEVATED, f"Send {what} to {name}", f"{provider.name} ({provider.base_url})", provider.id, frozenset({EGRESS}),
+            Level.ELEVATED, f"Send {what} to {name}", f"{provider.name} ({provider.base_url})", f"share:{provider.id}", frozenset({EGRESS}),
             detail={"what": new, "characters": size, "provider": provider.name, "note": "If you decline, JARVIS continues with a local model when one is available."},
         )  # fmt: skip
         approved, _ = await permissions.request("cloud_share", "", assessment, who, "private data would leave this computer", digest_of("cloud_share", {"p": provider.id, "l": new}))

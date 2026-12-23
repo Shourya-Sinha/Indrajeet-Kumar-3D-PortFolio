@@ -87,7 +87,7 @@ _COVERS = {
     "cmd": "running exactly this again: {}", "write": "changing files in {}", "app": "opening {}", "open": "opening {}", "web": "opening {}", "window": "{} for any window", "click": "clicking in {}", "media": "the media keys",
     "apply": "applying prepared changes in {}", "test": "running the tests in {}", "build": "building in {}", "lint": "checking the style in {}",
     "mouse": "the mouse in {}", "type": "typing into {}", "keys": "pressing keys in {}", "browser": "using {} in the browser", "play": "playing on {}", "clipboard": "the clipboard",
-    "search": "searching the web", "scroll": "scrolling", "workflow": "running this workflow", "finding": "judging findings",
+    "search": "searching the web", "scroll": "scrolling", "workflow": "running this workflow", "finding": "judging findings", "share": "sending private data to {}",
 }  # fmt: skip
 
 

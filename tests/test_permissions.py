@@ -126,9 +126,10 @@ class TestApprovals:
 
     def test_every_lasting_permission_is_put_in_words(self):
         """The card says what "Allow for this task" covers. Each kind of key needs words of its own."""
-        source = "".join(p.read_text(encoding="utf-8") for p in (Path(jarvis.__file__).parent / "tools").glob("*.py"))
-        kinds = (set(re.findall(r'f"([a-z]+):\{[^"]*"', source)) - {"ui"}) | set(re.findall(r'"(media|search|scroll|finding)"', source))
-        assert {"cmd", "write", "click", "mouse", "type", "keys", "web", "app", "open", "browser", "apply"} <= kinds
+        root = Path(jarvis.__file__).parent
+        source = "".join(p.read_text(encoding="utf-8") for p in (*(root / "tools").glob("*.py"), root / "providers" / "router.py"))
+        kinds = (set(re.findall(r'f"([a-z]+):\{[^"]*"', source)) - {"ui", "provider"}) | set(re.findall(r'"(media|search|scroll|finding)"', source))
+        assert {"cmd", "write", "click", "mouse", "type", "keys", "web", "app", "open", "browser", "apply", "share"} <= kinds
         assert not [k for k in kinds if k not in _COVERS]
         assert covers("click:outlook|'Send' may not be reversible") == "clicking in outlook ('Send' may not be reversible)"
 
