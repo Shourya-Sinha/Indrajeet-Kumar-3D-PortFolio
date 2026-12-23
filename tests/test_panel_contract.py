@@ -167,3 +167,11 @@ def test_every_address_exists(jarvis):
                 problems += [f"{where}: {hit.path} needs '{n}'" for n, field in model.model_fields.items() if field.is_required() and n not in given and not spread]
     assert not problems, "\n".join(problems)
     assert len(seen) > 70 and bodies > 20
+
+
+def test_advice_never_names_a_package_that_does_not_exist():
+    """JARVIS is not on the public package index. Whoever took its name there would run their code on the owner's computer."""
+    root = SOURCE.parents[1]
+    files = [*(root / "jarvis").rglob("*.py"), *(root / "jarvis" / "data").glob("*.json"), *SOURCE.rglob("*.ts*"), *root.glob("*.md"), *(root / "docs").glob("*.md")]
+    assert len(files) > 100
+    assert not [str(f) for f in files if re.search(r"pip3? install [^\n]{0,20}jarvis-", f.read_text(encoding="utf-8")) and f.name != "extras.py"]

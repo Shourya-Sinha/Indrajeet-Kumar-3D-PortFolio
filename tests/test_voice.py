@@ -40,7 +40,7 @@ class FakeHost:
 class FakeStt:
     def __init__(self): self.heard, self.calls, self.delay = [], 0, 0.0
 
-    def transcribe(self, sound, language="auto", *, draft=False):
+    def transcribe(self, sound, language="auto", *, draft=False, known=None):
         self.calls += 1
         time.sleep(self.delay)
         return Transcript(self.heard[0] if len(self.heard) == 1 else self.heard.pop(0), "en", 5, "fake")

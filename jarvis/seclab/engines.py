@@ -22,6 +22,7 @@ import httpx
 
 from ..coding.index import language_of, list_files
 from ..config.paths import data_file
+from ..core.extras import how_to_add
 from ..core.net import guarded_client
 from ..core.process import clean_env
 from .deps import Package, fixed_versions, next_fix, packages_of, severity_of
@@ -71,6 +72,10 @@ class Engines:
                         return str(base / f"{name}{ending}")
         return None
 
+    def how(self, engine: str) -> str:
+        info = self.info[engine]
+        return how_to_add(info["extra"]) if "extra" in info else info.get("install", "")
+
     def available(self, engine: str) -> tuple[bool, str]:
         info = self.info[engine]
         if engine in self._app.settings.current.security_lab.engines_off:
@@ -85,9 +90,9 @@ class Engines:
         if module := info.get("module"):
             import importlib.util
 
-            return (True, "") if importlib.util.find_spec(module) else (False, f"Not installed. {info['install']}")
+            return (True, "") if importlib.util.find_spec(module) else (False, f"Not installed. {self.how(engine)}")
         if info.get("programs"):
-            return (True, "") if self.program(engine) else (False, f"Not installed. {info['install']}")
+            return (True, "") if self.program(engine) else (False, f"Not installed. {self.how(engine)}")
         return True, ""
 
     async def status(self) -> list[dict[str, Any]]:

@@ -234,6 +234,18 @@ SHOP = """<html><head><title>Shop</title></head><body><main><h1>Lamp</h1><p id="
 <a href="/next" target="_blank">Details</a><div style="display:none">Hidden words</div></main></body></html>"""
 
 
+@pytest.mark.parametrize("installed, setting, wanted", [
+    (("chromium", "google-chrome"), "auto", ("chrome", "")), (("chromium", "microsoft-edge"), "auto", ("msedge", "")), (("chromium",), "auto", ("", "/bin/chromium")),
+    (("chromium", "google-chrome"), "chromium", ("", "/bin/chromium")), (("google-chrome",), "msedge", ("", "")), ((), "auto", ("", "")),
+])  # fmt: skip
+def test_which_browser_is_used_on_linux(app, monkeypatch, installed, setting, wanted):
+    """Chrome and Edge before Chromium, which has no sandbox on Ubuntu unless it came as a package of the system."""
+    monkeypatch.setattr("jarvis.research.browser.sys.platform", "linux")
+    monkeypatch.setattr("jarvis.research.browser.shutil.which", lambda name: f"/bin/{name}" if name in installed else None)
+    app.settings.update({"browser": {"channel": setting}})
+    assert app.browser.channel() == wanted
+
+
 @pytest.mark.skipif(_browser() is None, reason="needs Edge, Chrome or JARVIS_TEST_BROWSER=<program>")
 class TestBrowser:
     @pytest.fixture

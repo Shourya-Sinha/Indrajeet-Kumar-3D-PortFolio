@@ -24,31 +24,26 @@
       {
         "id": "tiny",
         "download_mb": 75,
-        "ram_mb": 400,
         "note": "Fastest. Weak on Hindi."
       },
       {
         "id": "base",
         "download_mb": 145,
-        "ram_mb": 600,
         "note": "Fast. Usable English, weak Hindi."
       },
       {
         "id": "small",
         "download_mb": 484,
-        "ram_mb": 1200,
         "note": "Recommended balance for English and Hindi on a 16 GB computer."
       },
       {
         "id": "medium",
         "download_mb": 1530,
-        "ram_mb": 2800,
         "note": "Better Hindi. Slow without a GPU."
       },
       {
         "id": "large-v3",
         "download_mb": 3090,
-        "ram_mb": 5000,
         "note": "Best accuracy. Needs a GPU."
       }
     ]

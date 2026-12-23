@@ -127,7 +127,7 @@ if (-not $SkipOllama) {
     if (-not (Get-Command ollama -ErrorAction SilentlyContinue)) {
         if (Ask 'Ollama runs AI models on your computer, free and private. Install it with winget?') { try { winget install --id Ollama.Ollama -e --source winget --accept-package-agreements --accept-source-agreements | Out-Host; Refresh-Path } catch { Say "Ollama was not installed: $_" } }
     } else { Say 'Ollama is installed.' }
-    if ($model -and (Get-Command ollama -ErrorAction SilentlyContinue) -and (Ask "Download the model $model now? It has about 3.4 GB.")) { & { $ErrorActionPreference = 'Continue'; ollama pull $model } }
+    if ($model -and (Get-Command ollama -ErrorAction SilentlyContinue) -and (Ask "Download the model $model now? It has 3.3 to 4 GB.")) { & { $ErrorActionPreference = 'Continue'; ollama pull $model } }
     Say 'You can also do both later on the page AI Models.'
 }
 

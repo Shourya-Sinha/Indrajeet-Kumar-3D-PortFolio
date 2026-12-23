@@ -17,6 +17,7 @@ import httpx
 from ..config.paths import data_file
 from ..core.db import new_id
 from ..core.download import DownloadError, fetch
+from ..core.extras import how_to_add
 
 if TYPE_CHECKING:
     from ..runtime import Jarvis
@@ -67,7 +68,7 @@ class SpeechModels:
             },
             "stt": {"license": cat["stt"]["license"], "runtime": has("faster_whisper"), "sizes": [{**s, "installed": self.stt_folder(s["id"]) is not None} for s in cat["stt"]["sizes"]]},
             "tts": {"license": cat["tts"]["license"], "runtime": has("piper"), "voices": [{**{k: v.get(k, "") for k in ("id", "language", "label", "size", "license")}, "installed": self.voice_file(v["id"]) is not None} for v in cat["tts"]["voices"]]},
-            "jobs": list(self.jobs.values()),
+            "jobs": list(self.jobs.values()), "how": {"voice": how_to_add("voice"), "piper": how_to_add("piper")},
         }  # fmt: skip
 
     # -- downloads ----------------------------------------------------------------------------

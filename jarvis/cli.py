@@ -244,6 +244,7 @@ def autostart(args: argparse.Namespace) -> int:
 def doctor(args: argparse.Namespace) -> int:
     """What works on this computer, what is missing, and how to get it."""
     from .api.server import WEB
+    from .core.extras import how_to_add
     from .runtime import Jarvis
 
     paths = Paths(args.home).ensure()
@@ -273,7 +274,7 @@ def doctor(args: argparse.Namespace) -> int:
         ok, why = jarvis.browser.available()
         check("Browser control", True if ok else None, why or "ready")
         speech = jarvis.voice.models.status()
-        check("Speech packages", True if speech["stt"]["runtime"] and speech["wake"]["runtime"] else None, "installed" if speech["stt"]["runtime"] else 'pip install "jarvis-desktop[voice]"')
+        check("Speech packages", True if speech["stt"]["runtime"] and speech["wake"]["runtime"] else None, "installed" if speech["stt"]["runtime"] else how_to_add("voice"))
         ready = [s["id"] for s in speech["stt"]["sizes"] if s["installed"]]
         check("Speech recognition model", True if ready else None, ", ".join(ready) or "download it in Settings > Voice")
         sound = jarvis.voice.host.devices()

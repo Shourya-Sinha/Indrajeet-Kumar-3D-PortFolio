@@ -15,6 +15,7 @@ import httpx
 import psutil
 from pydantic import Field
 
+from ..core.extras import how_to_add
 from ..core.net import guarded_client
 from ..security.levels import EGRESS, INPUT, Assessment, Level
 from ..security.urls import is_public_ip
@@ -217,7 +218,7 @@ def _desktop_ready(app: Jarvis) -> tuple[bool, str]:
 def _camera_ready(app: Jarvis) -> tuple[bool, str]:
     if not app.settings.current.desktop.camera:
         return False, "The camera is switched off. Turn it on in Settings > Desktop and browser."
-    return (True, "") if importlib.util.find_spec("cv2") else (False, 'The camera needs one more package: pip install "jarvis-desktop[camera]"')
+    return (True, "") if importlib.util.find_spec("cv2") else (False, f"The camera needs one more package. {how_to_add('camera')}")
 
 
 def _assess_camera(_p: CameraParams, _ctx: ToolContext) -> Assessment:

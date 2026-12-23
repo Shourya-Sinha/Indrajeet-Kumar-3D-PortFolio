@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
+from ..core.extras import how_to_add
 from ..security.levels import PolicyDenied
 from ..security.risky import SECRET_AUTOCOMPLETE, SECRET_FIELD
 from ..security.urls import is_public_ip
@@ -100,7 +101,8 @@ class Browser:
             found = [c for c, path in places.items() if any(r and (Path(r) / path).is_file() for r in roots)]
         else:
             found = [c for c, names in (("chrome", ("google-chrome", "google-chrome-stable")), ("msedge", ("microsoft-edge", "microsoft-edge-stable"))) if any(shutil.which(n) for n in names)]
-            if s.channel in ("auto", "chromium") and (exe := shutil.which("chromium") or shutil.which("chromium-browser")):
+            # Chrome and Edge first: their packages bring what Ubuntu asks for before a browser may use its sandbox.
+            if (s.channel == "chromium" or (s.channel == "auto" and not found)) and (exe := shutil.which("chromium") or shutil.which("chromium-browser")):
                 return "", exe
         if s.channel in ("msedge", "chrome"):
             return (s.channel, "") if s.channel in found else ("", "")
@@ -110,7 +112,7 @@ class Browser:
         if not self._app.settings.current.browser.enabled:
             return False, "Browser control is switched off in the settings."
         if importlib.util.find_spec("playwright") is None:
-            return False, 'Not installed. pip install "jarvis-desktop[browser]"'
+            return False, f"Not installed. {how_to_add('browser')}"
         if not any(self.channel()):
             return False, "Edge or Chrome was not found. Install one, or set its path in Settings > Browser."
         return True, ""

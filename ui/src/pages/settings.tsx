@@ -55,7 +55,7 @@ function VoiceSettings() {
       <Panel title="Wake word"><div className="stack">
         <div className="pair"><Field label="Word"><Pick value={v.wake_engine === 'transcript' ? 'own' : v.wake_model} onChange={(x) => change(x === 'own' ? { wake_engine: 'transcript' } : { wake_engine: 'openwakeword', wake_model: x })} options={[...models.wake.models.map((m: M) => [m.id, `"${m.phrase}"`] as [string, string]), ['own', 'My own words']]} /></Field>
           {v.wake_engine === 'transcript' ? <Field label="Your words" hint="Separated by commas. Needs more processor time, because everything that is said has to be transcribed."><Edited value={v.wake_phrases.join(', ')} onSave={(x) => change({ wake_phrases: list(x) })} /></Field> : <Field label={`Sensitivity: ${Math.round((1 - v.wake_threshold) * 100)}%`} hint="Higher reacts sooner, but also to similar words."><input type="range" min={5} max={95} value={Math.round((1 - v.wake_threshold) * 100)} onChange={(e) => change({ wake_threshold: Math.round(100 - Number(e.target.value)) / 100 })} /></Field>}</div>
-        {!models.wake.runtime && <Note tone="warn">The voice packages are not installed. Run: pip install "jarvis-desktop[voice]"</Note>}
+        {!models.wake.runtime && <Note tone="warn">The voice packages are not installed. {models.how.voice}</Note>}
         {v.wake_engine !== 'transcript' && !wake?.installed && <div className="row"><Act run={() => get('wake', v.wake_model)}><Download size={14} />Get the wake word models ({bytes(models.wake.size)})</Act></div>}
         <p className="small faint">{models.wake.license}</p>
       </div></Panel>
@@ -72,7 +72,7 @@ function VoiceSettings() {
           <Field label="English voice"><Pick value={tts.voice_en} onChange={(x) => change({ tts: { voice_en: x } })} options={[['', 'Automatic'], ...voices('en').map((x: M) => [x.id, `${x.name} (${x.engine})`] as [string, string])]} /></Field>
           <Field label="Hindi voice" hint={voices('hi').length ? '' : 'None is installed. Get one below, or add Hindi in Windows Settings > Time & language > Speech.'}><Pick value={tts.voice_hi} onChange={(x) => change({ tts: { voice_hi: x } })} options={[['', 'Automatic'], ...voices('hi').map((x: M) => [x.id, `${x.name} (${x.engine})`] as [string, string])]} /></Field>
           <Field label={`Speed: ${tts.rate}`}><input type="range" min={0.5} max={2} step={0.05} value={tts.rate ?? 1} onChange={(e) => change({ tts: { rate: Number(e.target.value) } })} /></Field><Field label={`Loudness: ${Math.round((tts.volume ?? 1) * 100)}%`}><input type="range" min={0} max={1} step={0.05} value={tts.volume ?? 1} onChange={(e) => change({ tts: { volume: Number(e.target.value) } })} /></Field></div>
-        {models.tts.runtime ? <div className="list">{models.tts.voices.map((x: M) => modelRow('tts', x, x.label, bytes(x.size), x.license))}</div> : <Note>Natural voices need Piper: pip install "jarvis-desktop[piper]". It has the licence GPL-3.0.</Note>}
+        {models.tts.runtime ? <div className="list">{models.tts.voices.map((x: M) => modelRow('tts', x, x.label, bytes(x.size), x.license))}</div> : <Note>Natural voices need Piper, a program with the licence GPL-3.0. {models.how.piper}</Note>}
       </div></Panel>
     </>
   );

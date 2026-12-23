@@ -131,9 +131,9 @@
     }
   ],
   "local_suggestions": [
-    {"model": "qwen3.5:4b", "size_gb": 3.3, "ram_gb": 8, "note": "Starting point for a 16 GB computer: chat, tools and vision."},
-    {"model": "qwen3.5:9b", "size_gb": 6.6, "ram_gb": 16, "note": "Better answers; needs most of 16 GB or an 8 GB GPU."},
-    {"model": "embeddinggemma", "size_gb": 0.6, "ram_gb": 4, "note": "Meaning-based memory search.", "roles": ["embedding"]},
-    {"model": "nomic-embed-text", "size_gb": 0.3, "ram_gb": 4, "note": "Smaller embedding model.", "roles": ["embedding"]}
+    {"model": "qwen3.5:4b", "size": "3.3 to 4.0 GB", "note": "Starting point for a 16 GB computer: chat, tools and vision."},
+    {"model": "qwen3.5:9b", "size": "6.6 to 7.6 GB", "note": "Better answers, but slower. On a 16 GB computer it leaves little memory for other programs."},
+    {"model": "embeddinggemma", "size": "0.6 GB", "note": "Meaning-based memory search.", "roles": ["embedding"]},
+    {"model": "nomic-embed-text", "size": "0.3 GB", "note": "Smaller embedding model.", "roles": ["embedding"]}
   ]
 }

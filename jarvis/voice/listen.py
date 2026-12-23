@@ -9,6 +9,7 @@ import os
 import re
 import time
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -162,6 +163,9 @@ def _whisper(*args: Any, **options: Any) -> Any:
     return Short(*args, **options)
 
 
+_CLOSE = 0.35  # difference of the average confidence at which two readings are about equally likely
+
+
 class LocalStt:
     """Whisper through CTranslate2. Loaded when first needed and kept."""
 
@@ -186,7 +190,8 @@ class LocalStt:
             self._model = _whisper(str(folder), device="cpu", compute_type="int8", cpu_threads=max(2, cores // 2))
         self.load_ms = (time.perf_counter() - started) * 1000
 
-    def transcribe(self, sound: Audio, language: str = "auto", *, draft: bool = False) -> Transcript:
+    def transcribe(self, sound: Audio, language: str = "auto", *, draft: bool = False, known: Callable[[str], bool] = lambda _text: False) -> Transcript:
+        """`known` tells whether a text is a complete command, which helps to choose between two readings."""
         started = time.perf_counter()
         audio = sound.astype(np.float32) / 32768
         peak = float(np.abs(audio).max()) if len(audio) else 0.0
@@ -196,18 +201,28 @@ class LocalStt:
         if not len(audio):
             return Transcript("", "", 0.0, "faster-whisper")
         if language == "auto":
-            # The owner speaks English and Hindi. A short Hindi command is often taken for Bengali, Russian or
-            # Japanese, so the question is only: is this English? In doubt, both are tried.
-            odds = dict(self._model.detect_language(audio)[2])
-            english = odds.get("en", 0.0)
-            language = "en" if english >= 0.5 else "hi"
-            if 0.25 < english < 0.75 and not draft:
-                tries = [self._decode(audio, code, draft) for code in ("en", "hi")]
-                text, _score = max(tries, key=lambda t: t[1])
-                language = "en" if text == tries[0][0] else "hi"
-                return Transcript(self._clean(text, len(audio), peak), language, (time.perf_counter() - started) * 1000, "faster-whisper")
-        text, _score = self._decode(audio, language, draft)
+            text, language = self._either(audio, draft, known)
+        else:
+            text, _score = self._decode(audio, language, draft)
         return Transcript(self._clean(text, len(audio), peak), language, (time.perf_counter() - started) * 1000, "faster-whisper")
+
+    def _either(self, audio: np.ndarray, draft: bool, known: Callable[[str], bool]) -> tuple[str, str]:
+        """(text, language) for an owner who speaks English and Hindi. A short Hindi command is often taken for Bengali,
+        Russian or Japanese, and a short English one for German, so the question is only: is this English? When that is
+        unsure, both are tried, and a complete command counts more than a slightly better score."""
+        english = dict(self._model.detect_language(audio)[2]).get("en", 0.0)
+        first, second = ("en", "hi") if english >= 0.5 else ("hi", "en")
+        text, score = self._decode(audio, first, draft)
+        unsure = 0.25 < english < 0.75
+        short = len(audio) < 4 * RATE and 0.02 < english < 0.9
+        if draft or not (unsure or (short and not known(text))):
+            return text, first
+        other, other_score = self._decode(audio, second, draft)
+        if known(text) != known(other):
+            better = other_score > score - _CLOSE if known(other) else other_score - _CLOSE > score
+        else:
+            better = unsure and other_score > score
+        return (other, second) if better else (text, first)
 
     def _decode(self, audio: np.ndarray, language: str, draft: bool) -> tuple[str, float]:
         """(text, average confidence). A looping result is decoded again without hints."""

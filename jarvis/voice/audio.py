@@ -9,6 +9,7 @@ from typing import Any
 
 import numpy as np
 
+from ..core.extras import how_to_add
 from .listen import BLOCK, RATE, Audio
 
 
@@ -31,7 +32,7 @@ def _library() -> Any:
     try:
         import sounddevice
     except (ImportError, OSError) as exc:
-        raise AudioError("The sound library is missing. Install the voice extra: pip install jarvis-desktop[voice]") from exc
+        raise AudioError(f"The sound library is missing. {how_to_add('voice')}") from exc
     return sounddevice
 
 

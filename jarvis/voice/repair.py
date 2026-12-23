@@ -124,3 +124,9 @@ def understood(text: str) -> tuple[str, Intent]:
         if second.control or (second.steps and (second.rule not in _ANY_NAME or not re.search(r"[\u0900-\u097f]", str(second.steps[0].args)))):
             return option, second
     return text, first
+
+
+def is_command(text: str) -> bool:
+    """A complete known command. A name in Hindi letters that stayed unknown does not count: it was probably misheard."""
+    intent = understood(text)[1]
+    return bool(intent.control or (intent.steps and (intent.rule == "type" or intent.rule not in _ANY_NAME or not re.search(r"[\u0900-\u097f]", str(intent.steps[0].args)))))

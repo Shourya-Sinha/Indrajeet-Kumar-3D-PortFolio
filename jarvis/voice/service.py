@@ -21,6 +21,7 @@ import numpy as np
 from ..agents import phrases
 from ..agents.intent import detect_language
 from ..config.settings import ModelConfig
+from ..core.extras import how_to_add
 from ..providers.types import ProviderError
 from .audio import AudioError, HostAudio
 from .hotkeys import Hotkeys
@@ -37,7 +38,7 @@ from .listen import (
     strip_wake,
 )
 from .models import SpeechModels, has
-from .repair import understood
+from .repair import is_command, understood
 from .speak import Engine, VoiceInfo, choose, engines, language_of, speakable, split_sentences
 
 if TYPE_CHECKING:
@@ -242,7 +243,7 @@ class VoiceService:
                 self._wake = None
                 if c.mode == "wake_word" and c.wake_engine == "openwakeword":
                     if not has("onnxruntime"):
-                        raise VoiceProblem("Wake word detection needs the voice extra: pip install jarvis-desktop[voice]")
+                        raise VoiceProblem(f"The packages for the wake word are not installed. {how_to_add('voice')}")
                     path = self.models.wake_file(c.wake_model)
                     if path is None:
                         raise VoiceProblem("The wake word model is not downloaded yet. Download it in Settings > Voice, or use the talk button.")
@@ -483,14 +484,14 @@ class VoiceService:
             key = (c.model, c.device)
             if self._stt is None or self._stt_key != key:
                 if not has("faster_whisper"):
-                    raise VoiceProblem("Speech recognition needs the voice extra: pip install jarvis-desktop[voice]")
+                    raise VoiceProblem(f"The packages for speech recognition are not installed. {how_to_add('voice')}")
                 folder = self.models.stt_folder(c.model)
                 if folder is None:
                     raise VoiceProblem(f"The speech model '{c.model}' is not downloaded yet. Download it in Settings > Voice.")
                 self._stt = await asyncio.to_thread(LocalStt, folder, c.device)
                 self._stt_key = key
                 self._app.metrics.record("model.load_ms", self._stt.load_ms, model=f"whisper {c.model}")
-            heard = await asyncio.to_thread(self._stt.transcribe, sound, c.language, draft=draft)
+            heard = await asyncio.to_thread(self._stt.transcribe, sound, c.language, draft=draft, known=is_command)
             self._stt_ms = heard.ms
             return heard
 

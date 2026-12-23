@@ -97,7 +97,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with: { python-version: "3.12", cache: pip, cache-dependency-path: pyproject.toml }
-      - uses: actions/cache@v4
+      - uses: actions/cache@v5
         with: { path: ~/speech-models, key: "speech-${{ hashFiles('jarvis/data/voices.json') }}" }
       - run: pip install -e ".[voice,piper,dev]"
       - run: python -m pytest tests/test_live_speech.py --junitxml=report.xml
