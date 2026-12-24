@@ -273,6 +273,16 @@ class TestChanges:
         app.permissions.resolve(asked["id"], True, "once")
         assert (await task).ok and app.changes.get(change.data["change_id"])["status"] == "applied"
 
+    async def test_another_encoding_is_refused_and_a_byte_order_mark_is_kept(self, app, shop):
+        """Nothing is ever written as UTF-8 that was not UTF-8 before."""
+        (shop / "shop" / "latin.py").write_bytes("x = 'caf\xe9'\n".encode("cp1252"))
+        refused = await use(app, "change_propose", title="Rename", explanation="a plain rename of one name", files=[{"path": "shop/latin.py", "edits": [{"find": "caf\xe9", "replace": "cafe"}]}])
+        assert not refused.ok and "not saved as UTF-8" in refused.summary
+        (shop / "shop" / "bom.py").write_bytes("\ufeffNAME = 1\n".encode("utf-8-sig"))
+        assert (await use(app, "change_propose", title="Rename", explanation="a plain rename of one name", files=[{"path": "shop/bom.py", "edits": [{"find": "NAME = 1", "replace": "NAME = 2"}]}])).ok
+        assert (await use(app, "change_apply")).ok
+        assert (shop / "shop" / "bom.py").read_bytes().startswith(b"\xef\xbb\xbf") and b"NAME = 2" in (shop / "shop" / "bom.py").read_bytes()
+
     async def test_apply_then_undo(self, app, shop):
         await use(app, "change_propose", **self.FIX)
         await use(app, "change_apply")
