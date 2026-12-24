@@ -16,8 +16,10 @@ No test uses a real cloud provider or anybody's allowance; stand-ins for all of 
 | `JARVIS_LIVE_DESKTOP=1` | Real mouse, keyboard, windows, Notepad, Recycle Bin and more on Windows. Leave the mouse alone for two minutes. |
 | `JARVIS_LIVE_SCANNERS=1` | The real scanners, weather, speed test and search. Missing scanners make the tests fail. |
 | `JARVIS_LIVE_SPEECH=<folder>` | Downloads the speech models and voices (about 800 MB) and lets JARVIS listen to artificial voices |
+| `JARVIS_LIVE_STACKS=1` | A small project of every kind through its own real tools: a test fails, JARVIS changes the code, the test passes. `some` skips the tools this computer does not have. |
+| `JARVIS_LIVE_OLLAMA=1` | The real Ollama with the first model (about 4 GB the first time): questions in three languages, tools, pictures, taking over from a cloud model, memory by meaning. |
 
-On GitHub all of this runs for every push (`.github/workflows/ci.yml`): Linux, Windows, the installer, the scanners and speech.
+On GitHub all of this runs for every push (`.github/workflows/ci.yml`): Linux, Windows, the installer, the scanners, speech, the project tools of every language (`stacks`, on Linux and Windows) and the real local model (`ollama`, on Linux and Windows).
 
 ## What the files cover
 
@@ -30,6 +32,7 @@ On GitHub all of this runs for every push (`.github/workflows/ci.yml`): Linux, W
 | `test_desktop`, `test_live_windows` | Rules on a simulated screen; the real thing on Windows |
 | `test_voice`, `test_live_speech` | Listening, interrupting, speaking |
 | `test_coding`, `test_seclab`, `test_rules`, `test_live_scanners` | Projects, changes, Git, scanners |
+| `test_live_stacks`, `test_live_ollama` | Small real projects through their own tools; the real Ollama with the first model (both only when asked for) |
 | `test_research`, `test_memory`, `test_automation`, `test_everyday` | Web, memory, workflows, weather and music |
 | `test_api`, `test_ui`, `test_panel_contract` | Server, attacks from other websites, the panel, every control against the server |
 | `test_performance` | Speed and memory |
@@ -59,13 +62,13 @@ How fast answers are depends on the model and is not part of these numbers.
 
 These parts are built and tested with stand-ins, but have never met the real thing:
 
-- **Ollama with `qwen3.5:4b`** and every real cloud provider. The adapters follow the documentation of the providers.
+- **Real cloud providers** with their own keys and quotas. The adapters follow the documentation of the providers. Ollama with `qwen3.5:4b` is no longer in this list: the `ollama` job runs it for every push.
 - **A real microphone, loudspeaker and camera**, and speech in a noisy room
 - **Hindi voices of Windows**, and speech recognition on a graphics card
 - **Tavily, Brave Search and SearXNG** with real keys
 - Installing Python, Node.js and Ollama **with winget** through the installer
 - Dragging and selecting text with the real mouse, and finding a control by its looks
-- Tests, builds and style checks of projects other than Python and JavaScript. Their commands are recognized and their output is read, but no Java, Flutter, C++, Go, Rust or .NET project was really run.
+- Ruby projects: recognized and editable, but no Ruby project has been run through its own tools yet.
 - macOS
 
 `jarvis doctor` and a few simple requests are a good first check on a new computer.
