@@ -164,7 +164,10 @@ async def test_fail_change_pass(app, name, record_property):
     on_disk = (root / file).read_text(encoding="utf-8", errors="replace")
     assert old not in on_disk and new in on_disk, f"the fix is not on disk: {on_disk!r}"
     after = await use(app, "project_test")
-    assert after.data["status"] == "passed" and (not counted or (after.data["passed"], after.data["failed"]) == (2, 0)), f"command: {after.data['command']}; {after.content[-2400:]}"
+    if after.data["status"] != "passed":
+        stamps = {str(p.relative_to(root)): round(p.stat().st_mtime, 3) for p in sorted(root.rglob("*")) if p.is_file() and (p.suffix in {".hpp", ".h", ".cpp"} or (p.suffix in {".obj", ".exe", ".o"} and (root / "build") in p.parents))}
+        raise AssertionError(f"command: {after.data['command']}; times: {stamps}; {after.content[-2600:]}")
+    assert not counted or (after.data["passed"], after.data["failed"]) == (2, 0), f"command: {after.data['command']}; {after.content[-2400:]}"
 
     for task in ("build", "lint"):
         if unit[task] and case.get(task, True):

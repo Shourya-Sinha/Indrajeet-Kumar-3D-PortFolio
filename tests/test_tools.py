@@ -326,6 +326,7 @@ class TestSystem:
         approve(True)
         assert (await app.executor.execute("process_stop", {"pid": proc.pid}, AGENT)).ok
         await asyncio.wait_for(proc.wait(), 5)
+        proc._transport.close()  # wait() alone leaves the transport unclosed; the garbage collector would meet a dead event loop
 
     @pytest.mark.skipif(WINDOWS, reason="only shows the message for other systems")
     async def test_windows_only_tools_say_so(self, app):

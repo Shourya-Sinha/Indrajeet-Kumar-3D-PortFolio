@@ -212,7 +212,7 @@ def c_unit(folder: Path, name: str) -> Unit:
     cpp = bool(re.search(r"\bCXX\b", text)) or any(folder.glob("**/*.cpp")) if cmake.exists() else any(folder.glob("*.cpp")) or any(folder.glob("src/*.cpp"))
     unit = Unit(name, "C++" if cpp else "C", "cmake" if cmake.exists() else "make", manifest=cmake.name if cmake.exists() else make.name)
     if cmake.exists():
-        unit.build = ["cmake", "-S", ".", "-B", "build", THEN, "cmake", "--build", "build", "--config", "Debug"]
+        unit.build = ["cmake", "-S", ".", "-B", "build", THEN, "cmake", "--build", "build", "--config", "Debug", "--verbose"]
         if "enable_testing" in text or "add_test" in text or "include(CTest)" in text:
             # ctest does not build. Alone it would test the program from before the change.
             unit.test, unit.parser = [*unit.build, THEN, "ctest", "--test-dir", "build", "-C", "Debug", "--output-on-failure"], "ctest"
