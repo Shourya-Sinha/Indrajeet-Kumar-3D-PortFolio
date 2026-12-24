@@ -429,6 +429,24 @@ class TestGit:
         done = await task
         assert done.ok and "Add a version" in await git(app, shop, "log", "-1", "--format=%s")
 
+    async def test_the_first_commit_of_a_repository_with_no_commits(self, app):
+        repo = app.work / "fresh"
+        repo.mkdir()
+        await git(app, repo, "init", "-q", "-b", "main")
+        await git(app, repo, "config", "user.name", "Test")
+        await git(app, repo, "config", "user.email", "t@example.com")
+        (repo / "hello.py").write_text("print('hi')\n")
+        await app.projects.open("fresh")
+        done = await use(app, "git_commit", message="Start the project")
+        assert done.ok, done.summary
+        assert (await git(app, repo, "log", "--oneline")).strip().endswith("Start the project")
+
+    async def test_a_deleted_file_is_committed_as_a_deletion(self, app, shop):
+        (shop / "conftest.py").unlink()
+        assert (await use(app, "git_commit", message="Remove conftest")).ok
+        shown = await git(app, shop, "show", "--name-status", "--format=", "HEAD")
+        assert "D" in shown and "conftest.py" in shown
+
     async def test_keys_and_protected_files_are_not_committed(self, app, shop):
         (shop / "shop/cart.py").write_text(CART + "\nTOKEN = 'ghp_" + "a1B2" * 9 + "'\n")
         result = await use(app, "git_commit", message="Add access")

@@ -140,6 +140,22 @@ class TestCommandCenter:
         await trace.locator("button.step").click()
         await trace.get_by_text("Launch on Monday").wait_for()  # the real result of the step
 
+    async def test_a_hindi_command_runs_and_is_shown_in_hindi(self, ui):
+        await ask(ui.page, "किस फ़ाइल में बजट लिखा है")
+        trace = ui.page.locator("article.trace").last
+        await trace.get_by_text("किस फ़ाइल में बजट लिखा है").wait_for()
+        await trace.locator(".node").first.wait_for()  # a direct command: no model was asked
+
+    async def test_a_request_already_running_when_the_page_opens_shows_its_answer(self, ui, app, fleet):
+        fleet.scripts["g1"] = [{"text": "word " * 200, "slow": 0.05}]
+        run = app.orchestrator.submit("tell me a long story")
+        await asyncio.sleep(1.5)  # some words have arrived
+        page2 = await ui.browser.new_page()
+        await page2.goto(f"{ui.base}/#pair={ui.api.state.sessions.new_code()}")
+        await page2.locator(".answer", has_text="word word").wait_for(timeout=15_000)
+        await page2.close()
+        app.orchestrator.cancel(run.id)
+
     async def test_answer_appears_while_it_is_written_and_can_be_stopped(self, ui, fleet):
         fleet.scripts["g1"] = [{"text": "word " * 200, "slow": 0.03}]
         await ask(ui.page, "tell me a long story")
@@ -306,6 +322,11 @@ class TestModelsPage:
         await row.get_by_role("button", name="Test").click()
         await row.get_by_text(re.compile("Works: first word")).wait_for()
         assert "good-key-123456" not in await ui.page.content() and app.settings.current.model("extra/alpha")
+
+    async def test_a_first_start_without_a_model_says_so(self, ui, app):
+        app.settings.update({"models": []})
+        await ui.go("models")
+        await ui.page.get_by_text("No model is set up. Add a provider").wait_for()
 
     async def test_local_only(self, ui, app):
         await ui.go("models")
@@ -565,6 +586,12 @@ class TestKeeping:
         await ui.page.get_by_role("button", name="Run now").click()
         await ui.page.locator(".toast", has_text="Tea is ready").wait_for()
         assert app.automation.runs()[0]["status"] == "done"
+
+    async def test_the_permissions_section_of_settings_offers_its_controls(self, ui):
+        await ui.go("settings/permissions")
+        await ui.page.get_by_text("What JARVIS may do by itself").wait_for()
+        assert await ui.page.get_by_role("button", name="Withdraw all permissions now").count() == 1
+        assert await ui.page.get_by_text("Minutes an allowance lasts").count() == 1
 
     async def test_settings_are_kept(self, ui, app, tmp_path):
         await ui.go("settings")

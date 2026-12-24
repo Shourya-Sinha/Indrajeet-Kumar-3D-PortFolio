@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 import jarvis
-from jarvis.security.levels import EGRESS, EXEC, INPUT, Assessment, Level
+from jarvis.security.levels import EGRESS, EXEC, INPUT, WRITE, Assessment, Level
 from jarvis.security.permissions import _COVERS, Requester, covers, digest_of
 
 AGENT = Requester(actor="agent:main", run_id="run_1")
@@ -73,7 +73,7 @@ class TestUntrustedContent:
         assert decide(core, "web_read", fetch, dirty).action == "ask"
         assert decide(core, "web_read", a(Level.READ, effects=frozenset({EGRESS}), origin="https://ok.example"), dirty).action == "allow"
 
-    @pytest.mark.parametrize("effect", [INPUT, EXEC])
+    @pytest.mark.parametrize("effect", [INPUT, EXEC, WRITE])
     def test_acting_on_the_computer_needs_approval(self, core, effect):
         dirty = Requester("agent:x", run_id="r", tainted=True)
         assert decide(core, "t", a(Level.NORMAL, effects=frozenset({effect})), dirty).action == "ask"

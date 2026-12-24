@@ -232,7 +232,8 @@ class TestFiles:
         (app.work / "home" / ".ssh" / "config").write_text("Host x")
         (app.work / "shop").mkdir()
         (app.work / "shop" / ".env").write_text("KEY=1")
-        assert "no longer be protected" in (await self.run(app, "file_move", source="home/.ssh", destination=str(app.work / "home" / "ssh"))).summary or not (app.work / "home" / "ssh").exists()
+        moved = await self.run(app, "file_move", source="home/.ssh", destination=str(app.work / "home" / "ssh"))
+        assert "no longer be protected" in moved.summary and not (app.work / "home" / "ssh").exists()
         assert (await self.run(app, "file_move", source="home", destination="house")).ok and (app.work / "house" / ".ssh" / "config").exists()
         assert (await self.run(app, "file_move", source="shop", destination="store")).ok and (app.work / "store" / ".env").exists()
 
