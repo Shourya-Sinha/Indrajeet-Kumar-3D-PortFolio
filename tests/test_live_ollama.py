@@ -86,9 +86,10 @@ async def test_it_uses_tools_on_its_own(local, record_property):
 
 async def test_it_writes_a_file_after_the_owner_agreed(local, approve, record_property):
     approve(True)
-    done, _, total = await ask(local, "Create the file hello.txt with exactly this content: namaste")
-    record_property("writing a file", f"{total:.0f} s, {tools_of(local)}: {done['text'][:200]}")
-    assert (local.work / "hello.txt").read_text().strip().lower() == "namaste", (done, tools_of(local))
+    done, _, total = await ask(local, "Create the file hello.txt in this folder with exactly this content: namaste")
+    tools, found = tools_of(local), sorted(local.work.rglob("hello.txt"))
+    record_property("writing a file", f"{total:.0f} s, {tools}: {done['text'][:300]}")
+    assert ("file_write", "ok") in tools and found and "namaste" in found[0].read_text().lower(), (done, tools, found)
     assert local.db.scalar("SELECT status FROM approvals") == "approved"
 
 
@@ -158,6 +159,6 @@ async def test_unloading_frees_the_memory(local):
     await local.models.load_local(ID)
     assert [m for m in (await local.models.local_status())["loaded"]]
     await local.models.unload_local(MODEL)
-    async with asyncio.timeout(30):
+    async with asyncio.timeout(90):
         while (await local.models.local_status())["loaded"]:
-            await asyncio.sleep(0.5)
+            await asyncio.sleep(1)

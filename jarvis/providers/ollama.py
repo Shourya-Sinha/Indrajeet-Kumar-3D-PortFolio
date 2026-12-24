@@ -150,7 +150,8 @@ class OllamaAdapter(Adapter):
         await self._json("POST", self.url("/api/chat"), body, model.timeout_s)
 
     async def unload(self, name: str) -> None:
-        await self._json("POST", self.url("/api/generate"), {"model": name, "keep_alive": 0}, 30)
+        # A finished request is what makes Ollama let go of a model, and an empty generate may not count as one.
+        await self._json("POST", self.url("/api/chat"), {"model": name, "messages": [], "keep_alive": 0}, 30)
 
     async def delete(self, name: str) -> None:
         await self._json("DELETE", self.url("/api/delete"), {"model": name})
