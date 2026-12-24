@@ -53,7 +53,7 @@ STACKS = {
         "tools": ["cmake", "ctest"], "language": "C++", "fix": ("calc.hpp", "a - b", "a + b"), "failing": "adds",
         "files": {
             "CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\nproject(calc CXX)\nenable_testing()\nadd_executable(adds adds.cpp)\nadd_executable(zero zero.cpp)\nadd_test(NAME adds COMMAND adds)\nadd_test(NAME zero COMMAND zero)\n",
-            "calc.hpp": "inline int add(int a, int b) { return a - b; }\n", "adds.cpp": '#include "calc.hpp"\nint main() { return add(2, 3) == 5 ? 0 : 1; }\n', "zero.cpp": '#include "calc.hpp"\nint main() { return add(4, 0) == 4 ? 0 : 1; }\n',
+            "calc.hpp": "inline int add(int a, int b) { return a - b; }\n", "adds.cpp": '#include "calc.hpp"\n#include <stdio.h>\nint main() { printf("%d\\n", add(2, 3)); return add(2, 3) == 5 ? 0 : 1; }\n', "zero.cpp": '#include "calc.hpp"\nint main() { return add(4, 0) == 4 ? 0 : 1; }\n',
         },
     },
     "make": {

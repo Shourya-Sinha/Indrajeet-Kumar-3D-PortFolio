@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import os
 import re
 import subprocess
@@ -134,26 +135,47 @@ class ProcessRunner:
                 if on_output and text:
                     on_output(text)
 
+        pump_task = asyncio.create_task(pump())
         try:
-            if stdin is not None and proc.stdin is not None:
-                proc.stdin.write(stdin)
-                await proc.stdin.drain()
-                proc.stdin.close()
             try:
                 async with asyncio.timeout(timeout):
-                    await pump()
-                    await proc.wait()
+                    if stdin is not None and proc.stdin is not None:
+                        proc.stdin.write(stdin)
+                        await proc.stdin.drain()
+                        proc.stdin.close()
+                    # Wait for the child to exit, not for the pipe to close. asyncio's
+                    # own wait() returns only when every pipe is done, and a grandchild
+                    # can hold one open — the Gradle daemon does on Windows — which
+                    # would turn a finished build into a timeout.
+                    while proc.returncode is None:  # noqa: ASYNC110 - the watcher sets returncode; there is no Event to await
+                        await asyncio.sleep(0.03)
             except TimeoutError:
                 timed_out = True
+            try:
+                async with asyncio.timeout(1):  # read what is already buffered, then stop
+                    await pump_task
+            except TimeoutError:
+                pass
         finally:
             # Reached on success, timeout and cancellation alike: never leave a child behind.
-            if proc.returncode is None:
-                await asyncio.shield(asyncio.to_thread(kill_tree, proc.pid))
-                try:
-                    async with asyncio.timeout(3):
-                        await proc.wait()
-                except TimeoutError:
-                    pass
             self._live.discard(proc.pid)
+            if not pump_task.done():
+                pump_task.cancel()
+                with contextlib.suppress(BaseException):
+                    await pump_task
+            try:
+                with contextlib.suppress(Exception):
+                    if proc.returncode is None:
+                        kill_tree(proc.pid)  # on purpose not in a task: cancelling this one must not skip it
+                        async with asyncio.timeout(1):  # give the watcher a moment to record the code
+                            while proc.returncode is None:  # noqa: ASYNC110
+                                await asyncio.sleep(0.03)
+            finally:
+                # The transport must not outlive the loop. A second cancellation can
+                # interrupt the wait above; the garbage collector would then meet a
+                # dead loop and CI would show "Event loop is closed".
+                with contextlib.suppress(Exception):
+                    if proc._transport is not None and not proc._transport.is_closing():
+                        proc._transport.close()
         text, truncated = buffer.text()
         return ProcessResult(proc.returncode, text, truncated, (time.perf_counter() - start) * 1000, timed_out)
