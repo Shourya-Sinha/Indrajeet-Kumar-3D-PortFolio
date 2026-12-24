@@ -179,8 +179,8 @@ def build(app: Jarvis, sessions: Sessions, shutdown: asyncio.Event) -> APIRouter
         s = app.settings.current
         return {
             "version": __version__, "seq": app.bus.last_seq, "platform": sys.platform, "settings": s.model_dump(mode="json", exclude=MANAGED), "hardware": app.hardware, "estop": app.estop.state(), "approvals": app.permissions.pending(), "grants": app.permissions.grants(),
-            "voice": app.voice.status(), "conversation": app.orchestrator.current, "runs": [{"id": x.id, "conversation_id": x.conversation_id, "text": x.text, "agent": x.agent, "status": x.status, "source": x.source, "created_at": x.created_at} for x in app.orchestrator.runs.values()],
-            "agents": [{"id": a.id, "name": a.name, "description": a.description, "role": a.role, "tools": list(a.tools)} for a in AGENTS.values()], "projects": app.projects.list(), "actions": db.query("SELECT id, run_id, tool, actor, level, status, summary, target, started_at, duration_ms FROM tool_calls ORDER BY started_at DESC LIMIT 12"), "models_ready": sum(m["usable"] for m in app.router.overview()), "models": len(s.models),
+            "voice": app.voice.status(), "conversation": app.orchestrator.current, "runs": [{"id": x.id, "conversation_id": x.conversation_id, "text": x.text, "agent": x.agent, "status": x.status, "source": x.source, "created_at": x.created_at, "answer": x.partial, "models": x.models} for x in app.orchestrator.runs.values()],
+            "agents": [{"id": a.id, "name": a.name, "description": a.description, "role": a.role, "tools": list(a.tools)} for a in AGENTS.values()], "projects": app.projects.list(), "actions": db.query("SELECT id, run_id, tool, actor, level, status, summary, target, started_at, duration_ms FROM tool_calls ORDER BY started_at DESC LIMIT 12"),
             "recovered": app.settings.recovered_from or "", "store": app.secrets.backend_name,
         }  # fmt: skip
 
@@ -372,6 +372,7 @@ def build(app: Jarvis, sessions: Sessions, shutdown: asyncio.Event) -> APIRouter
     @r.get("/models")
     async def models() -> dict[str, Any]:
         s = app.settings.current
+        app.spawn(app.router.look_at_local(), "local models")  # not awaited: Windows takes seconds to notice that nobody listens there
         roles = {role: {"chain": s.roles[role].chain if role in s.roles else [], "effective": [m.id for _, m in app.router.chain(role)]} for role in ROLES}
         return {"models": app.router.overview(), "providers": app.models.providers(), "roles": roles, "routing": s.routing.model_dump(mode="json"), "jobs": list(app.models.jobs.values())}
 

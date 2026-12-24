@@ -21,7 +21,7 @@ export type Sample = Record<string, number | boolean>;
 export type Toast = { id: number; title: string; text: string; tone: 'info' | 'good' | 'warn' | 'bad' };
 export type Boot = {
   version: string; seq: number; platform: string; settings: Record<string, any>; hardware: Record<string, any>; agents: { id: string; name: string; description: string; tools: string[] }[];
-  models_ready: number; models: number; recovered: string; store: string;
+  recovered: string; store: string;
 };
 export type Event = { seq: number; ts: number; type: string; data: Record<string, any> };
 
@@ -173,7 +173,7 @@ export async function refresh(): Promise<void> {
   const boot = await api<any>('/boot');
   seen = Math.max(seen, boot.seq);
   const known = new Set(state.runs.map((r) => r.id));
-  const active: Run[] = boot.runs.filter((r: any) => !known.has(r.id)).map((r: any) => ({ id: r.id, conversation: r.conversation_id, text: r.text, source: r.source, agent: r.agent, status: r.status, steps: [], answer: '', error: '', models: [], sources: [], created: r.created_at, thinking: true }));
+  const active: Run[] = boot.runs.filter((r: any) => !known.has(r.id)).map((r: any) => ({ id: r.id, conversation: r.conversation_id, text: r.text, source: r.source, agent: r.agent, status: r.status, steps: [], answer: r.answer, error: '', models: r.models, sources: [], created: r.created_at, thinking: true }));
   const actions: Step[] = boot.actions.reverse().map((a: any) => ({ id: a.id, kind: 'tool', text: a.summary, tool: a.tool, level: a.level, target: a.target, status: a.status === 'waiting' ? 'approval' : a.status, actor: a.actor, started: a.started_at, ms: a.duration_ms }));
   set({ actions, boot, settings: boot.settings, estop: boot.estop, approvals: boot.approvals, grants: boot.grants, voice: boot.voice, phase: 'ready', runs: [...state.runs, ...active] });
   if (boot.conversation && !state.conversation) await openConversation(boot.conversation).catch(() => undefined);

@@ -86,6 +86,7 @@ class Health:
         return self.until is None or self.until > time.time()
 
 
+_NOT_HERE = "This model is not downloaded yet. Get it on the page AI Models, under On this computer."
 _UNTIL_CHANGED = {"auth": "auth", "permission": "auth", "model": "missing"}
 
 
@@ -112,6 +113,7 @@ class ModelRouter:
         self._cloud = asyncio.Semaphore(4)
         self._sizes: dict[str, int] = {}
         self._remote: dict[str, tuple[float, set[str], set[str]]] = {}  # Ollama provider -> (checked at, installed, run elsewhere)
+        self._looked = -1000.0
         for row in app.db.query("SELECT key, data FROM model_state"):
             import json
 
@@ -262,14 +264,56 @@ class ModelRouter:
         if provider.kind != "ollama":
             return True
         checked, installed, _ = self._remote.get(provider.id, (0.0, set(), set()))
-        if time.monotonic() - checked > 60 or not checked or model.model not in installed:
-            models = await self.adapter(provider).list_models()
-            names = {n for m in models for n in (m.id, m.id.removesuffix(":latest"))}
-            elsewhere = {n for m in models if m.detail.get("remote_host") for n in (m.id, m.id.removesuffix(":latest"))}
-            self._remote[provider.id] = (time.monotonic(), names, elsewhere)
-            if model.model not in names:
-                raise ProviderError("model", "This model is not installed in Ollama. Download it on the AI Models page.", status=404)
+        if (time.monotonic() - checked > 60 or not checked or model.model not in installed) and model.model not in await self._installed(provider):
+            raise ProviderError("model", _NOT_HERE, status=404)
         return self.locality(provider, model) == "local"
+
+    async def _installed(self, provider: ProviderConfig) -> set[str]:
+        """The models Ollama has now. Also notes which of them run on its own servers."""
+        models = await self.adapter(provider).list_models()
+        names = {n for m in models for n in (m.id, m.id.removesuffix(":latest"))}
+        elsewhere = {n for m in models if m.detail.get("remote_host") for n in (m.id, m.id.removesuffix(":latest"))}
+        self._remote[provider.id] = (time.monotonic(), names, elsewhere)
+        return names
+
+    async def look_at_local(self, max_age: float = 15) -> None:
+        """Are the models on this computer really there? Asking costs nothing, so nobody has to guess. It also notices
+        by itself when the owner has started Ollama or downloaded a model in the terminal."""
+        if time.monotonic() - self._looked < max_age:
+            return
+        self._looked = time.monotonic()
+        s = self._app.settings.current
+        for provider in s.providers:
+            mine = [m for m in s.models if m.provider == provider.id and m.enabled]
+            if provider.kind != "ollama" or not provider.enabled or provider.locality != "local" or not is_local_address(provider.base_url) or not mine:
+                continue
+            try:
+                names, off = await self._installed(provider), ""
+            except ProviderError as exc:
+                names, off = set(), exc.message
+                self._remote.pop(provider.id, None)
+            for model in mine:
+                old = self.health(model.id)
+                if off:
+                    fresh = replace(old, status="offline", until=time.time(), message=off)
+                elif model.model not in names:
+                    fresh = replace(old, status="missing", until=None, message=_NOT_HERE)
+                else:
+                    fresh = Health(last_ok=old.last_ok, last_error=old.last_error) if old.status in ("missing", "offline") else old
+                if (fresh.status, fresh.message) != (old.status, old.message):
+                    self._set_health(model.id, fresh)
+
+    def state(self, provider: ProviderConfig | None, model: ModelConfig) -> tuple[str, str]:
+        """(ready, untried, unavailable or off) and why, for the owner to see. The router itself tries more than that."""
+        if why := self.why_unavailable(provider, model):
+            return ("off" if why == "turned off" else "unavailable"), why
+        assert provider is not None
+        for key in (f"provider:{provider.id}", model.id):
+            if (health := self.health(key)).status in ("offline", "failing"):
+                return "unavailable", health.message
+        if self.health(model.id).status == "ok" or (provider.kind == "ollama" and model.model in self._remote.get(provider.id, (0.0, set(), set()))[1]):
+            return "ready", ""
+        return "untried", "Not used yet"
 
     # -- chain --------------------------------------------------------------------------------
     def chain(self, role: str, *, vision: bool = False, tools: bool = False, local_only: bool = False) -> list[tuple[ProviderConfig, ModelConfig]]:
@@ -343,6 +387,8 @@ class ModelRouter:
         previous, failed_at = "", 0.0
         for provider, model in chain:
             label = model.label or model.id
+            if self.health(model.id).status == "missing" and provider.kind == "ollama":
+                await self.look_at_local(max_age=3)  # it may have arrived since
             if why := self.why_unavailable(provider, model):
                 attempts.append({"id": model.id, "label": label, "reason": why})
                 previous = previous or label
@@ -522,10 +568,11 @@ class ModelRouter:
             if official and provider and official.get("reset_at") and official["reset_at"] < time.time():
                 official = None
             used = self.usage_today(provider, model) if provider else {}
+            state, why = self.state(provider, model)
             out.append({
                 **model.model_dump(mode="json"), "provider_name": provider.name if provider else model.provider, "locality": self.locality(provider, model) if provider else "",
-                "tier": provider.tier if provider else "", "health": asdict(shown), "usable": not self.why_unavailable(provider, model),
-                "why": self.why_unavailable(provider, model), "used_today": used, "official_quota": official,
+                "tier": provider.tier if provider else "", "health": asdict(shown), "state": state, "usable": state in ("ready", "untried"),
+                "why": why, "used_today": used, "official_quota": official,
                 "own_limit": model.daily_request_limit, "resets_at": next_reset(provider) if provider and self.locality(provider, model) == "cloud" else None,
             })  # fmt: skip
         return out

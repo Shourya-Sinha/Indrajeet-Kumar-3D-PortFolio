@@ -172,6 +172,7 @@ class Jarvis:
 
             make_dpi_aware()  # before this process creates any window
         self.spawn(self.monitor.run(), "system monitor")
+        self.spawn(self.router.look_at_local(), "local models")
         self.spawn(self._upkeep(), "upkeep")
         await self.voice.start()
         self.spawn(self.automation.clock(), "workflow clock")

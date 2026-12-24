@@ -131,7 +131,7 @@ def _phpunit(text: str, _folder: Path) -> Counts | None:
         return Counts(int(m[1]))
     if m := re.search(r"Tests: (\d+)", text):
         bad = _last(r"Failures: (\d+)", text) + _last(r"Errors: (\d+)", text)
-        return Counts(int(m[1]) - bad, bad)
+        return Counts(int(m[1]) - bad, bad, 0, re.findall(r"^\d+\) (\S+::.+)$", text, re.M))
     return None
 
 
@@ -158,7 +158,7 @@ def describe(status: str, counts: Counts) -> str:
     numbers = f"{counts.passed} passed, {counts.failed} failed" + (f", {counts.skipped} skipped" if counts.skipped else "")
     return {
         "passed": f"Tests passed: {numbers}" if counts.passed else "The test command finished without errors",
-        "failed": f"Tests failed: {numbers}",
+        "failed": f"Tests failed: {numbers}" if counts.failed else "The test command reported a failure",
         "error": "The tests could not run to the end" + (f" ({numbers})" if counts.passed or counts.failed else ""),
         "timeout": "The tests were stopped because they took too long",
         "no_tests": "No tests ran",

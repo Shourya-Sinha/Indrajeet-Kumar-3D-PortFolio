@@ -11,8 +11,10 @@ const ROLES: [string, string][] = [['chat', 'Conversation'], ['router', 'Fast ro
 const roleName = (id: string) => ROLES.find((r) => r[0] === id)?.[1] ?? words(id);
 const TIERS: Record<string, string> = { free: 'free allowance', trial: 'trial credit', paid: 'paid', local: 'this computer' };
 
+export const modelTone = (m: M) => (m.state === 'ready' ? 'good' : m.state === 'unavailable' ? 'warn' : '');
+
 function State({ m }: { m: M }) {
-  return <span className="row"><Dot tone={m.usable ? 'good' : m.enabled ? 'warn' : ''} /><span className={m.usable ? '' : 'soft'}>{m.usable ? 'Ready' : m.why}</span></span>;
+  return <span className="row"><Dot tone={modelTone(m)} /><span className={m.state === 'ready' ? '' : 'soft'}>{m.state === 'ready' ? 'Ready' : m.why}</span></span>;
 }
 
 function Used({ m }: { m: M }) {

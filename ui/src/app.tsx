@@ -3,7 +3,7 @@ import { Component, useEffect, useState, type ReactNode } from 'react';
 import { api } from './lib/api';
 import { begin, dismiss, failed, pair, saveSettings, useData, useLive, useMonitor } from './lib/live';
 import { Command } from './pages/command';
-import { Models } from './pages/models';
+import { Models, modelTone } from './pages/models';
 import { Desktop } from './pages/desktop';
 import { Coding } from './pages/coding';
 import { Security } from './pages/security';
@@ -41,7 +41,7 @@ function StatusBar() {
   const active = useLive((s) => s.runs.filter((r) => r.status === 'running' || r.status === 'queued').length);
   useMonitor();
   const { data } = useData<any>('/models', ['model.health', 'model.switched', 'model.download']);
-  const first = data?.models.find((m: any) => m.id === data.roles.chat.effective[0]);
+  const first = data?.roles.chat.effective.map((id: string) => data.models.find((m: any) => m.id === id)).find((m: any) => m?.usable);
   const idle = voice?.mode === 'wake_word' ? `Say "${voice.wake_phrases[0]}"` : voice?.mode === 'continuous' ? 'Open microphone' : 'Push to talk';
   return (
     <header className={`bar ${estop.active ? 'stopped' : ''}`}>
@@ -55,7 +55,7 @@ function StatusBar() {
             {voice?.state === 'speaking' ? <Volume2 size={15} className="live" /> : voice?.microphone ? <Mic size={15} className="live" /> : <MicOff size={15} />}
             <span className="nowrap">{VOICE[voice?.state ?? 'off'] ?? idle}</span>{voice?.problem && <Dot tone="warn" />}
           </a>
-          <a className="soft wide" href="#/models" style={{ textDecoration: 'none' }} title="The model that answers first"><Dot tone={first ? 'good' : 'warn'} /><span className="cut">{first ? `${first.label || first.model}, ${first.locality === 'local' ? 'on this computer' : 'cloud'}` : data ? 'No model is ready' : 'Models'}</span></a>
+          <a className="soft wide" href="#/models" style={{ textDecoration: 'none' }} title="The model that answers first"><Dot tone={first ? modelTone(first) : 'warn'} /><span className="cut">{first ? `${first.label || first.model}, ${first.locality === 'local' ? 'on this computer' : 'cloud'}` : data ? 'No model is ready' : 'Models'}</span></a>
           <div className="soft wide small nowrap"><span>CPU {Math.round(Number(sample.cpu ?? 0))}%</span><span>Memory {Math.round(Number(sample.ram ?? 0))}%</span>{sample.gpu !== undefined && <span>GPU {Math.round(Number(sample.gpu))}%</span>}{sample.battery !== undefined && <span>Battery {Number(sample.battery)}%</span>}</div>
           {(active > 0 || waiting > 0) && <div className="small nowrap">{active > 0 && <span className="live">{active} running</span>}{waiting > 0 && <span className="warn">{waiting} waiting for you</span>}</div>}
         </>

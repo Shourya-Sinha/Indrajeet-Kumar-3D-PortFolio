@@ -158,6 +158,25 @@ class TestScenarios:
 
 
 class TestQuotaAndRetries:
+    async def test_a_local_model_is_ready_only_when_it_is_there(self, app, fleet):
+        """On the first start nothing is downloaded yet, and nobody should be told otherwise."""
+        def shown(model_id="ollama/qwen-test:4b"):
+            return next((m["state"], m["why"]) for m in app.router.overview() if m["id"] == model_id)
+
+        assert shown()[0] == "untried" and shown("gem/g1") == ("untried", "Not used yet")
+        await app.router.look_at_local(0)
+        assert shown() == ("ready", "")
+        fleet.installed = []
+        await app.router.look_at_local(0)
+        assert shown()[0] == "unavailable" and "not downloaded yet" in shown()[1]
+        fleet.installed = ["qwen-test:4b"]  # the owner typed `ollama pull` in a terminal
+        app.router._looked = -1000
+        text, using = await app.router.complete(ChatRequest([Message("user", "hi", private="your files")]), "chat", WHO, {"local_only": True})
+        assert text == "hello from qwen-test:4b" and shown() == ("ready", "")
+        app.settings.update({"providers": [{**p.model_dump(), **({"base_url": "http://127.0.0.1:9"} if p.id == "ollama" else {})} for p in app.settings.current.providers]})
+        await app.router.look_at_local(0)
+        assert shown()[0] == "unavailable" and "Is it running?" in shown()[1]
+
     async def test_one_failure_is_not_an_exhausted_quota(self, app, fleet):
         fleet.scripts["g1"] = [{"status": 500}, {"text": "back"}]
         result = await ask(app)

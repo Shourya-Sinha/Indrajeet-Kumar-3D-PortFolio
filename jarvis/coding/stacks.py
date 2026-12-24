@@ -186,7 +186,7 @@ def dart_unit(folder: Path, name: str) -> Unit:
     flutter = "sdk: flutter" in text or "flutter" in names
     tool = "flutter" if flutter else "dart"
     has_tests = (folder / "test").is_dir()
-    return Unit(name, "Dart", tool, ["Flutter"] if flutter else [], _known(STORES, names), [tool, "test"] if has_tests else [], "dart", ["flutter", "build", "apk"] if flutter else [], [tool, "analyze"], "pubspec.yaml")
+    return Unit(name, "Dart", tool, ["Flutter"] if flutter else [], _known(STORES, names), [tool, "test", "--reporter", "expanded"] if has_tests else [], "dart", ["flutter", "build", "apk"] if flutter else [], [tool, "analyze"], "pubspec.yaml")
 
 
 def go_unit(folder: Path, name: str) -> Unit:

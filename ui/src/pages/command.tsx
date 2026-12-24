@@ -6,6 +6,7 @@ import { ask, failed, newConversation, openConversation, saveSettings, toast, us
 import { useBrowserSound } from '../lib/sound';
 import { Act, Button, Check, Confirm, Dot, Empty, Level, Meter, Modal, Note, Panel, Spark, Tag, severityTone, statusTone } from '../ui/kit';
 import { Trace } from '../ui/trace';
+import { modelTone } from './models';
 
 const IDEAS: [string, string][] = [
   ['Open VS Code', 'Starts a program. No model is needed for this.'], ['What is using my memory right now?', 'Reads the processes of this computer.'], ['Remind me in 20 minutes to take a break', 'Shows a notice and says it aloud.'],
@@ -49,7 +50,7 @@ function ModelList() {
       <div className="list">
         {data?.models.filter((m: any) => m.enabled).slice(0, 6).map((m: any) => {
           const q = m.official_quota, limit = q?.limit ?? m.own_limit;
-          return <div key={m.id} className="small"><div className="row"><Dot tone={m.usable ? 'good' : 'warn'} /><span className="grow cut" title={m.id}>{m.label || m.model}</span><span className="faint">{m.locality === 'local' ? 'local' : 'cloud'}</span></div><div className="faint cut" style={{ paddingLeft: 16 }} title={m.why}>{m.usable ? `${count(m.used_today.requests ?? 0, 'request')} today${limit ? ` of ${limit}` : ''}` : m.why}</div></div>;
+          return <div key={m.id} className="small"><div className="row"><Dot tone={modelTone(m)} /><span className="grow cut" title={m.id}>{m.label || m.model}</span><span className="faint">{m.locality === 'local' ? 'local' : 'cloud'}</span></div><div className="faint cut" style={{ paddingLeft: 16 }} title={m.why}>{m.usable ? `${count(m.used_today.requests ?? 0, 'request')} today${limit ? ` of ${limit}` : ''}` : m.why}</div></div>;
         })}
         {data && !data.models.length && <Empty>No model is set up yet.</Empty>}
       </div>
@@ -179,6 +180,7 @@ function Past({ close }: { close: () => void }) {
 
 export function Command() {
   const conversation = useLive((s) => s.conversation), all = useLive((s) => s.runs), order = useLive((s) => (s.settings.ui?.panels?.command as string[] | undefined) ?? DEFAULT), boot = useLive((s) => s.boot);
+  const { data: models } = useData<any>('/models', ['model.']);
   const [past, setPast] = useState(false), [arrange, setArrange] = useState(false), [wide, setWide] = useState(false);
   const runs: Run[] = all.filter((r) => r.conversation === conversation);
   const elsewhere = all.filter((r) => r.conversation !== conversation && (r.status === 'running' || r.status === 'queued'));
@@ -204,7 +206,7 @@ export function Command() {
             {runs.length ? runs.map((r) => <Trace key={r.id} run={r} stop={stop} />) : (
               <div className="start">
                 <div><h1>{name && name !== 'Owner' ? `What should I do, ${name}?` : 'What should I do?'}</h1><p className="soft">Type it, or hold the microphone button. You see every step, and I ask before anything risky.</p></div>
-                {boot && !boot.models_ready && <Note tone="warn">No AI model is ready yet. Direct commands such as opening programs already work. <a href="#/models">Set up a model</a>.</Note>}
+                {models && !models.models.some((m: any) => m.usable) && <Note tone="warn">No AI model is ready yet. Direct commands such as opening programs already work. <a href="#/models">Set up a model</a>.</Note>}
                 {boot && !(boot.settings.files?.roots ?? []).length && <Note>JARVIS may not open any of your folders yet. <a href="#/settings/files">Choose the folders it may use</a>.</Note>}
                 <ul>{IDEAS.map(([text, about]) => <li key={text}><button type="button" onClick={() => void ask(text).catch(failed)}>{text}<small>{about}</small></button></li>)}</ul>
               </div>

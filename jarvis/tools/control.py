@@ -49,7 +49,7 @@ async def model_status(_p: NoParams, ctx: ToolContext) -> ToolResult:
     for m in rows:
         quota = m["official_quota"]
         left = f", {quota['remaining']} requests left ({quota['source']})" if quota and quota.get("remaining") is not None else ""
-        state = "ready" if m["usable"] else m["why"]
+        state = {"ready": "ready", "untried": "set up, not used yet"}.get(m["state"], m["why"])
         lines.append(f"{m['id']} [{m['locality']}, {', '.join(m['roles'])}]: {state}. {m['used_today'].get('requests', 0)} requests today{left}")
     routing = app.settings.current.routing
     head = f"Mode: {routing.mode}{', local only' if routing.local_only else ''}. Data policy for cloud: {routing.private_data_to_cloud}."

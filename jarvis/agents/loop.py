@@ -58,6 +58,7 @@ class RunState:
     tokens_in: int = 0
     tokens_out: int = 0
     answer: str = ""
+    partial: str = ""  # what the panel shows while the answer is being written
     error: str = ""
     seen: dict[str, int] = field(default_factory=dict)
     task: asyncio.Task | None = field(default=None, repr=False)
@@ -98,6 +99,7 @@ async def run_agent(app: Jarvis, agent: Agent, messages: list[Message], run: Run
         if closing or not calls:
             return text.strip()
         messages.append(Message("assistant", text, calls, meta=done.meta if done else {}))
+        run.partial = ""
         if stream and text.strip():
             app.bus.publish("run.note", run_id=run.id, text=text.strip())
         for result in await _run_calls(app, calls, offered, run, depth):
@@ -122,12 +124,14 @@ async def _ask(app: Jarvis, agent: Agent, messages: list[Message], specs: list[T
         if isinstance(event, Delta):
             text += event.text
             if stream and depth == 0:
+                run.partial += event.text
                 app.bus.publish("run.delta", run_id=run.id, text=event.text)
         elif isinstance(event, Call):
             calls.append(event.call)
         elif isinstance(event, Reset):
             text, calls = "", []
             if stream and depth == 0:
+                run.partial = ""
                 app.bus.publish("run.reset", run_id=run.id, reason=event.reason)
         elif isinstance(event, Thinking):
             if not announced:

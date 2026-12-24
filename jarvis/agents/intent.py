@@ -333,12 +333,16 @@ def _sleep(_m):
 
 
 # -- status ------------------------------------------------------------------------------------------
+_PART = r"(?:cpu|processor|ram|memory|disk|gpu|सीपीयू|रैम|मेमोरी|मेमरी|डिस्क)"
+
+
 @rule(
     "system status",
     r"(?:(?:what(?:'s| is)|show|check|tell me|get|how is|how's) )?(?:me )?(?:the |my )?(?:system|computer|pc|laptop) (?:status|health|performance|stats|doing)",
     r"(?:(?:what(?:'s| is)|show|check|how (?:much|is)) )?(?:me )?(?:the |my )?(?:current )?(?:cpu|ram|memory|disk|gpu|battery|network)(?: (?:usage|status|level|load|space|percentage|percent))?(?: (?:is )?(?:free|left|used|available))?",
     r"(?:cpu|ram|memory|disk|battery|gpu|बैटरी|रैम|सीपीयू|डिस्क) (?:kitni|kitna|usage|status|कितनी|कितना)(?: (?:hai|bachi hai|free hai|use ho raha hai|batao|dikhao|है|बची है|खाली है))?",
     r"(?:system|computer|सिस्टम|कंप्यूटर) (?:ka |का )?(?:status|haal|हाल|स्टेटस) (?:batao|dikhao|kya hai|बताओ|दिखाओ|क्या है)",
+    rf"(?:how much )?{_PART}(?:(?:,| and| aur| और) {_PART})* (?:is (?:being )?used|(?:kitni|kitna|kitne) (?:use|istemal) (?:ho|kar) (?:rahi|raha|rahe) (?:hai|hain)|(?:कितनी|कितना|कितने) (?:यूज़?|इस्तेमाल) हो (?:रही|रहा|रहे) (?:है|हैं))",
 )
 def _status(_m):
     return Step("system_status", {})
@@ -619,6 +623,8 @@ def parse(text: str) -> Intent:
         if 1 < len(parts) <= 5:
             hits = [h for p in parts if (h := _match(p)) and isinstance(h[1], Step)]
             if len(hits) == len(parts):
+                if all(h[1] == Step("system_status", {}) for h in hits):  # "cpu and memory": one look shows both
+                    hits = hits[:1]
                 return Intent("main", [_original_case(h[1], text) for h in hits], rule="+".join(h[0] for h in hits), language=language)
         if hit := _match(clean):
             name, result = hit
