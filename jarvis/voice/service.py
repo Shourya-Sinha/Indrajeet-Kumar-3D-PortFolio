@@ -225,7 +225,11 @@ class VoiceService:
         loop, desktop = self._app.loop, self._app.settings.current.desktop
 
         def on_loop(call: Callable[..., Any], *args: Any) -> Callable[[], None]:
-            return lambda: loop.call_soon_threadsafe(call, *args) and None  # type: ignore[union-attr]
+            def post() -> None:
+                if not loop.is_closed():
+                    loop.call_soon_threadsafe(call, *args)
+
+            return post
 
         actions: dict[str, Any] = {}
         if desktop.stop_hotkey:
@@ -265,7 +269,11 @@ class VoiceService:
             if wanted and not self.host.is_open:
                 loop = self._app.loop
                 assert loop is not None
-                self.host.open(self.config.input_device, lambda block: loop.call_soon_threadsafe(self.push, block))
+                def heard(block: object) -> None:
+                    if not loop.is_closed():
+                        loop.call_soon_threadsafe(self.push, block)  # type: ignore[arg-type]
+
+                self.host.open(self.config.input_device, heard)
             elif not wanted and self.host.is_open:
                 self.host.close()
         else:

@@ -393,7 +393,7 @@ class Automation:
             for file in ready[:1]:  # one at a time; the next one follows with the next look
                 self._fresh(row["id"]).discard(file)
                 loop = self._app.loop
-                if loop:
+                if loop and not loop.is_closed():
                     loop.call_soon_threadsafe(self._try, row["id"], f"new file {Path(file).name}", file)
 
     def _fresh(self, workflow_id: str) -> set[str]:

@@ -166,7 +166,8 @@ async def test_fail_change_pass(app, name, record_property):
     after = await use(app, "project_test")
     if after.data["status"] != "passed":
         stamps = {str(p.relative_to(root)): round(p.stat().st_mtime, 3) for p in sorted(root.rglob("*")) if p.is_file() and (p.suffix in {".hpp", ".h", ".cpp"} or (p.suffix in {".obj", ".exe", ".o"} and (root / "build") in p.parents))}
-        raise AssertionError(f"command: {after.data['command']}; times: {stamps}; {after.content[-2600:]}")
+        said = [ln.strip() for ln in after.content.splitlines() if any(w in ln.lower() for w in ("adds", "calc", "cl.exe", "up-to-date", "compil"))][-40:]
+        raise AssertionError(f"times: {stamps}; build said: {' | '.join(said)[-1800:]}; end: {after.content[-700:]}")
     assert not counted or (after.data["passed"], after.data["failed"]) == (2, 0), f"command: {after.data['command']}; {after.content[-2400:]}"
 
     for task in ("build", "lint"):
