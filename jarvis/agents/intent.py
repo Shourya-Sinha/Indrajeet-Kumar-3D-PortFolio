@@ -508,9 +508,9 @@ def _remind(body: str) -> Step | None:
     from ..automation.when import describe, split_schedule
 
     rest, trigger = split_schedule(body)
-    if trigger is None or not rest or len(rest) > 250:
+    if trigger is None or len(rest) > 250:
         return None
-    text = re.sub(r"^(?:to|that|ki|कि)\s+", "", rest)
+    text = re.sub(r"^(?:to|that|ki|कि)\s+", "", rest) or "Reminder"  # "Remind me in 20 minutes": the time alone says enough
     # The tool reads the time itself, so it gets it as a fixed date, not as "in 10 minutes" of some moment ago.
     when = trigger["at"].replace("T", " ") if trigger["kind"] == "once" else describe(trigger)
     return Step("reminder_set", {"text": text, "when": when})

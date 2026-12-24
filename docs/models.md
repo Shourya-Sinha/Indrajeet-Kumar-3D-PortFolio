@@ -54,6 +54,8 @@ Looked up on 22 December 2026. **These numbers change often and nobody guarantee
 | Mistral | Sources disagree. JARVIS treats it as paid. | console.mistral.ai |
 | OpenAI, Anthropic | Nothing free. JARVIS uses them only if you add them. | |
 
+These numbers were checked on **22 December 2026**; `jarvis/data/providers.json` carries the same figures with a link to each source. Providers change their allowances often, so treat them as a starting point, not a promise.
+
 JARVIS counts every request itself (**Usage**). Where a provider reports what is left, it shows that number and says that it is official.
 
 ## What happens when a model cannot answer

@@ -9,6 +9,15 @@ def steps(text):
     return [(s.tool, s.args) for s in parse(text).steps]
 
 
+def test_a_reminder_of_only_a_time_needs_no_model():
+    from datetime import datetime
+
+    intent = parse("Remind me in 20 minutes")
+    assert intent.rule == "reminder" and intent.confident  # a direct command, no model asked
+    (tool, args), = steps("Remind me in 20 minutes")
+    assert tool == "reminder_set" and args["text"] == "Reminder" and datetime.fromisoformat(args["when"]) > datetime.now()
+
+
 @pytest.mark.parametrize(
     ("text", "tool", "args"),
     [

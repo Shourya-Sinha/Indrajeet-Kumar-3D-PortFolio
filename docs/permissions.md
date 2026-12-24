@@ -20,7 +20,7 @@ In **Settings > Permissions** you can change the rule of a level, or of a single
 The question shows the exact action and target, the reason, and the change itself, for example the lines of a file. You can
 
 - **Allow once**,
-- **Allow for this task**: the card says what that covers, for example "changing files in C:\Projects\shop". It ends with the task, and after 30 minutes at the latest. It never covers level 4, and never a special case such as replacing a file or a button called "Send",
+- **Allow for this task**: the card says what that covers, for example "changing files in C:\Projects\shop". It ends with the task, and at the latest after the minutes set under **Permissions** ("Minutes an allowance lasts", 30 by default). It never covers level 4, and never a special case such as replacing a file or a button called "Send",
 - **Decline**. No answer within five minutes counts as no.
 
 A few things to know:

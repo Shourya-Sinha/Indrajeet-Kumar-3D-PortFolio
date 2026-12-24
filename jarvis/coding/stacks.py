@@ -231,6 +231,10 @@ def php_unit(folder: Path, name: str) -> Unit:
     return Unit(name, "PHP", "composer", _known({"laravel/framework": "Laravel", "symfony/framework-bundle": "Symfony"}, names), [], test, "phpunit", manifest="composer.json")
 
 
+def ruby_unit(folder: Path, name: str, rake: bool) -> Unit:
+    return Unit(name, "Ruby", "bundler", [], [], ["bundle", "exec", "rake", "test"] if rake else [], "", [], [], "Gemfile" if (folder / "Gemfile").exists() else "Rakefile")
+
+
 def _units_in(folder: Path, name: str, files: set[str]) -> list[Unit]:
     out: list[Unit] = []
     if "package.json" in files:
@@ -251,6 +255,8 @@ def _units_in(folder: Path, name: str, files: set[str]) -> list[Unit]:
         out.append(dotnet_unit(folder, name, manifest))
     if "composer.json" in files:
         out.append(php_unit(folder, name))
+    if files & {"Gemfile", "Rakefile"}:
+        out.append(ruby_unit(folder, name, "Rakefile" in files))
     if not out and files & {"CMakeLists.txt", "Makefile"}:
         out.append(c_unit(folder, name))
     return out

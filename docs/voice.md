@@ -37,6 +37,7 @@ In tests with artificial voices, English commands were understood in about half 
 |---|---|
 | Windows voices | There at once. For Hindi, add the language in Windows under Time & language > Speech. |
 | Piper | More natural. Install the extra `piper` ([how](install.md)) and download a voice (about 63 MB). |
+| eSpeak | Simple and robotic, always there with the extra `voice` (GPL-3.0). Choose it under **Settings > Voice**. |
 | Voice of the browser | If nothing else is there |
 
 **Settings > Voice** sets when answers are spoken, how fast and how loud.
