@@ -1,0 +1,165 @@
+name: ci
+on:
+  push:
+    branches: ["main", "arena/**"]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: pyproject.toml }
+      - uses: actions/setup-node@v5
+        with: { node-version: "22", cache: npm, cache-dependency-path: ui/package-lock.json }
+      - run: npm ci && npm run build
+        working-directory: ui
+      - run: pip install -e ".[voice,browser,security,dev]"
+      - run: ruff check jarvis tests
+      - run: python -m pytest --junitxml=report.xml
+      - if: always()
+        run: python .github/report.py linux report.xml
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env: { JARVIS_LIVE_DESKTOP: "1", PYTHONUTF8: "1" }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: pyproject.toml }
+      - uses: actions/setup-node@v5
+        with: { node-version: "22", cache: npm, cache-dependency-path: ui/package-lock.json }
+      - run: npm ci && npm run build
+        working-directory: ui
+      - run: pip install -e ".[voice,browser,security,dev]"
+      - name: Tests. One that hangs ends them, and the log shows where it was.
+        shell: bash
+        run: python -m pytest -vv -o faulthandler_timeout=400 -o faulthandler_exit_on_timeout=true --junitxml=report.xml 2>&1 | tee pytest.log
+      - if: always()
+        run: python .github/report.py windows report.xml pytest.log
+
+  install:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.12" }
+      - uses: actions/setup-node@v5
+        with: { node-version: "22" }
+      - name: Install as the owner would, start from the Start menu entry, ask, update, uninstall
+        shell: bash
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File .github/try-install.ps1 2>&1 | tee install.log
+      - if: always()
+        run: python .github/report.py install install.log
+
+  scanners:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env: { JARVIS_LIVE_SCANNERS: "1" }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: pyproject.toml }
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: "21" }
+      - name: Install the real scanners (fixed versions, checksums verified)
+        env: { GITHUB_TOKEN: "${{ github.token }}" }  # only so that the template download is not rate limited
+        run: |
+          mkdir -p ~/tools && cd ~/tools
+          get() { curl -fsSL --retry 3 -o "$2" "https://github.com/$1" && echo "$3  $2" | sha256sum -c -; }
+          get gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz gitleaks.tgz 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+          get aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz trivy.tgz c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
+          get google/osv-scanner/releases/download/v2.8.0/osv-scanner_linux_amd64 osv-scanner 8ef2f8645e489d8801cfa658c6e7baca2a51e8972170a09e80bedd4ccb768494
+          get projectdiscovery/nuclei/releases/download/v3.11.1/nuclei_3.11.1_linux_amd64.zip nuclei.zip ea63d4ae232808cd7c6bc00d0142428e231fab59dae01042246097d195835ab6
+          get zaproxy/zaproxy/releases/download/v2.17.1/ZAP_2.17.1_Linux.tar.gz zap.tgz 422ef5424c291a6ed7154894e83df3f4e6fbad511465c0ceaf0fc47b0eb24a58
+          tar xzf gitleaks.tgz gitleaks && tar xzf trivy.tgz trivy && unzip -oq nuclei.zip nuclei && tar xzf zap.tgz && chmod +x osv-scanner && rm *.tgz *.zip
+          sudo apt-get install -y -q nmap >/dev/null
+          ./nuclei -update-templates 2>&1 | tail -3
+          echo "$HOME/tools" >> "$GITHUB_PATH"; echo "$HOME/tools/ZAP_2.17.1" >> "$GITHUB_PATH"
+      - run: pip install -e ".[dev,security]"
+      - run: python -m pytest tests/test_live_scanners.py tests/test_everyday.py::TestLiveServices --junitxml=report.xml
+      - if: always()
+        run: python .github/report.py scanners report.xml
+
+  speech:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env: { JARVIS_LIVE_SPEECH: "~/speech-models" }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: pyproject.toml }
+      - uses: actions/cache@v5
+        with: { path: ~/speech-models, key: "speech-${{ hashFiles('jarvis/data/voices.json') }}" }
+      - run: pip install -e ".[voice,piper,dev]"
+      - run: python -m pytest tests/test_live_speech.py --junitxml=report.xml
+      - if: always()
+        run: python .github/report.py speech report.xml
+
+  stacks:
+    strategy:
+      fail-fast: false
+      matrix: { os: [ubuntu-latest, windows-latest] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env: { JARVIS_LIVE_STACKS: "1", PYTHONUTF8: "1" }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: pyproject.toml }
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: "21" }
+      - uses: actions/setup-node@v5
+        with: { node-version: "22" }
+      - name: Flutter
+        if: runner.os == 'Linux'
+        run: |
+          git clone -q --depth 1 -b stable https://github.com/flutter/flutter.git ~/flutter
+          echo "$HOME/flutter/bin" >> "$GITHUB_PATH"
+          ~/flutter/bin/flutter --version
+      - run: pip install -e ".[dev]"
+      - run: python -m pytest tests/test_live_stacks.py --junitxml=report.xml
+      - if: always()
+        run: python .github/report.py stacks report.xml
+
+  ollama:
+    strategy:
+      fail-fast: false
+      matrix: { os: [ubuntu-latest, windows-latest] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env: { JARVIS_LIVE_OLLAMA: "1", PYTHONUTF8: "1", OLLAMA_NO_CLOUD: "1" }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: pyproject.toml }
+      - name: Ollama (fixed version, checksum verified)
+        shell: bash
+        run: |
+          base=https://github.com/ollama/ollama/releases/download/v0.40.25
+          if [ "$RUNNER_OS" = Windows ]; then file=ollama-windows-amd64.zip sum=200af8fb0c11526e1f35fff6302edd18908e571da77d30a228eeed49a73b0ec1
+          else file=ollama-linux-amd64.tar.zst sum=48dae470e2cf4a5d42d36dcf8a9364facef4bd277bf2a7a5e7518a9991d4ef99; fi
+          curl -fsSL --retry 3 -o "$file" "$base/$file" && echo "$sum  $file" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/ollama"
+          if [ "$RUNNER_OS" = Windows ]; then 7z x -y -o"$(cygpath -w "$RUNNER_TEMP/ollama")" "$file" >/dev/null; echo "$(cygpath -w "$RUNNER_TEMP/ollama")" >> "$GITHUB_PATH"
+          else tar --zstd -xf "$file" -C "$RUNNER_TEMP/ollama"; echo "$RUNNER_TEMP/ollama/bin" >> "$GITHUB_PATH"; fi
+          rm "$file"
+      - run: pip install -e ".[dev]"
+      - name: JARVIS with the real model
+        shell: bash
+        run: |
+          ollama serve > ollama.log 2>&1 &
+          for i in $(seq 60); do curl -sf http://127.0.0.1:11434/api/version && break; sleep 1; done
+          python -m pytest tests/test_live_ollama.py --junitxml=report.xml
+      - if: always()
+        run: python .github/report.py ollama report.xml
+      - if: failure()
+        run: python .github/report.py ollama-server ollama.log

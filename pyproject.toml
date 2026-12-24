@@ -1,0 +1,99 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "jarvis-desktop"
+version = "1.0.0"
+description = "Private, single-owner AI assistant that operates your computer by voice and text."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi>=0.115",
+  "uvicorn>=0.30",
+  "websockets>=13",
+  "python-multipart>=0.0.9",
+  "httpx>=0.27",
+  "pydantic>=2.8",
+  "psutil>=6.0",
+  "keyring>=25.2",
+  "cryptography>=43",
+  "pillow>=10.4",
+  "numpy>=1.26",
+  "mss>=9.0",
+  "send2trash>=1.8.3",
+  "pypdf>=5.0",
+  "tzdata>=2024.1; sys_platform == 'win32'",
+  "comtypes>=1.4.6; sys_platform == 'win32'",
+  "pycaw>=20240210; sys_platform == 'win32'",
+  "winrt-runtime>=4.0; sys_platform == 'win32'",
+  "winrt-Windows.Foundation>=4!10.0; sys_platform == 'win32'",
+  "winrt-Windows.Foundation.Collections>=4!10.0; sys_platform == 'win32'",
+  "winrt-Windows.Globalization>=4!10.0; sys_platform == 'win32'",
+  "winrt-Windows.Graphics.Imaging>=4!10.0; sys_platform == 'win32'",
+  "winrt-Windows.Media.Ocr>=4!10.0; sys_platform == 'win32'",
+]
+
+[project.optional-dependencies]
+# Local speech recognition, wake word and microphone access.
+voice = [
+  "faster-whisper>=1.1",
+  "onnxruntime>=1.18",
+  "sounddevice>=0.5",
+  "espeakng-loader>=0.2.4; sys_platform == 'linux'",
+]
+# Neural voices. GPL-3.0, so it is a separate opt-in (see THIRD_PARTY_NOTICES.md).
+piper = ["piper-tts>=1.5"]
+# Browser automation. Uses the installed Edge or Chrome; no browser download needed.
+browser = ["playwright>=1.47"]
+# Questions about what the camera sees.
+camera = ["opencv-python-headless>=4.10"]
+# Extra scanners for the Cybersecurity Lab.
+security = ["semgrep>=1.100", "yara-python>=4.5"]
+dev = ["pytest>=8.3", "pytest-asyncio>=0.24", "ruff>=0.7"]
+
+[project.scripts]
+jarvis = "jarvis.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["jarvis"]
+artifacts = ["jarvis/web/**"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+junit_family = "xunit1"
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = "-q --strict-markers"
+markers = [
+  "live_desktop: drives a real Windows desktop (set JARVIS_LIVE_DESKTOP=1)",
+  "speech_models: needs real speech model files (set JARVIS_SPEECH_MODELS)",
+  "live_services: asks the real weather, search and speed services (set JARVIS_LIVE_SCANNERS=1)",
+  "live_scanners: runs the real security scanners (set JARVIS_LIVE_SCANNERS=1; missing ones fail)",
+  "live_ollama: downloads and asks the real local model (set JARVIS_LIVE_OLLAMA=1)",
+  "live_stacks: runs small projects with the real tools of each language (set JARVIS_LIVE_STACKS)",
+  "live_speech: downloads and uses the real speech models (set JARVIS_LIVE_SPEECH to a folder)",
+  "browser: needs a Chromium-family browser",
+  "docker: needs a running Docker engine",
+]
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "ASYNC", "S", "RUF"]
+ignore = [
+  "E501",    # long lines are allowed in prompts and rule tables
+  "S101",    # asserts are fine in tests
+  "S603", "S607", # subprocess use is the point; arguments go through policy checks
+  "S608",    # table names in SQL strings are constants
+  "B008",    # FastAPI dependency defaults
+  "RUF001", "RUF002", "RUF003", # Hindi text and typographic characters
+  "ASYNC109", # explicit timeout parameters
+  "ASYNC240", # short path checks on the local disk
+  "RUF012",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S", "ASYNC", "B", "RUF"]

@@ -1,0 +1,139 @@
+{
+  "checked": "2026-12-22",
+  "notice": "Free allowances change often. Treat these notes as pointers and confirm on the provider's own page.",
+  "presets": [
+    {
+      "preset": "gemini", "name": "Google Gemini", "kind": "gemini",
+      "base_url": "https://generativelanguage.googleapis.com",
+      "tier": "free", "priority": 100, "quota_reset": "pacific",
+      "key_url": "https://aistudio.google.com/apikey",
+      "limits_url": "https://ai.google.dev/gemini-api/docs/rate-limits",
+      "free_note": "Free without billing. Google publishes no fixed numbers; developers measured about 20 requests a day on Flash and 500 a day on Flash-Lite. Free-tier prompts may be used to improve Google's products.",
+      "official_quota": false,
+      "suggested": [
+        {"model": "gemini-3.5-flash-lite", "label": "Gemini 3.5 Flash-Lite", "roles": ["chat", "router", "coding", "security", "vision"], "priority": 100, "context_budget": 60000, "max_output": 4096, "vision": true, "daily_request_limit": 500},
+        {"model": "gemini-3.8-flash", "label": "Gemini 3.8 Flash", "roles": ["reasoning", "coding", "security", "vision"], "priority": 90, "context_budget": 100000, "max_output": 8192, "vision": true, "daily_request_limit": 20}
+      ]
+    },
+    {
+      "preset": "groq", "name": "Groq", "kind": "openai",
+      "base_url": "https://api.groq.com/openai/v1",
+      "tier": "free", "priority": 200, "quota_reset": "utc",
+      "key_url": "https://console.groq.com/keys",
+      "limits_url": "https://console.groq.com/docs/rate-limits",
+      "free_note": "Free plan without a card. The published table listed 100 requests a day per chat model. Remaining requests are reported on every reply, so JARVIS shows the official number. Also offers Whisper speech recognition.",
+      "official_quota": true,
+      "suggested": [
+        {"model": "openai/gpt-oss-120b", "label": "GPT-OSS 120B on Groq", "roles": ["chat", "coding", "security", "reasoning"], "priority": 200, "context_budget": 7000, "max_output": 2048},
+        {"model": "openai/gpt-oss-20b", "label": "GPT-OSS 20B on Groq", "roles": ["router", "chat"], "priority": 210, "context_budget": 7000, "max_output": 1024}
+      ]
+    },
+    {
+      "preset": "openrouter", "quota_path": "/key", "name": "OpenRouter", "kind": "openai",
+      "base_url": "https://openrouter.ai/api/v1",
+      "tier": "free", "priority": 300, "quota_reset": "utc",
+      "key_url": "https://openrouter.ai/keys",
+      "limits_url": "https://openrouter.ai/docs/api/reference/limits",
+      "free_note": "Models whose ID ends in ':free' cost nothing: 20 requests a minute, 50 a day (1,000 a day after buying 10 credits). The free list rotates. Remaining free requests come from the official key endpoint.",
+      "official_quota": true,
+      "model_filter": ":free",
+      "suggested": []
+    },
+    {
+      "preset": "sambanova", "name": "SambaNova Cloud", "kind": "openai",
+      "base_url": "https://api.sambanova.ai/v1",
+      "tier": "free", "priority": 350, "quota_reset": "utc",
+      "key_url": "https://cloud.sambanova.ai/apis",
+      "limits_url": "https://docs.sambanova.ai/",
+      "free_note": "Small free tier for accounts without a payment method, reported as 20 requests a day per model.",
+      "official_quota": false,
+      "suggested": []
+    },
+    {
+      "preset": "cohere", "name": "Cohere", "kind": "openai",
+      "base_url": "https://api.cohere.ai/compatibility/v1",
+      "tier": "trial", "priority": 380, "quota_reset": "utc",
+      "key_url": "https://dashboard.cohere.com/api-keys",
+      "limits_url": "https://docs.cohere.com/docs/rate-limits",
+      "free_note": "Trial keys only: evaluation use, about 1,000 calls a month.",
+      "official_quota": false,
+      "suggested": []
+    },
+    {
+      "preset": "cerebras", "name": "Cerebras", "kind": "openai",
+      "base_url": "https://api.cerebras.ai/v1",
+      "tier": "trial", "priority": 400, "quota_reset": "utc",
+      "key_url": "https://cloud.cerebras.ai/",
+      "limits_url": "https://inference-docs.cerebras.ai/support/rate-limits",
+      "free_note": "Trial credit that needs a payment method and expires after 30 days. Not a standing free tier.",
+      "official_quota": true,
+      "suggested": []
+    },
+    {
+      "preset": "mistral", "name": "Mistral", "kind": "openai",
+      "base_url": "https://api.mistral.ai/v1",
+      "tier": "paid", "priority": 500, "quota_reset": "utc",
+      "key_url": "https://console.mistral.ai/api-keys",
+      "limits_url": "https://docs.mistral.ai/",
+      "free_note": "Reports disagree on whether free accounts include API use. Treat as paid until your console shows otherwise.",
+      "official_quota": false,
+      "suggested": []
+    },
+    {
+      "preset": "openai", "name": "OpenAI", "kind": "openai",
+      "base_url": "https://api.openai.com/v1",
+      "tier": "paid", "priority": 600, "quota_reset": "utc",
+      "key_url": "https://platform.openai.com/api-keys",
+      "limits_url": "https://platform.openai.com/docs/guides/rate-limits",
+      "free_note": "Paid. No standing free API tier.",
+      "official_quota": true,
+      "suggested": []
+    },
+    {
+      "preset": "anthropic", "name": "Anthropic", "kind": "anthropic",
+      "base_url": "https://api.anthropic.com",
+      "tier": "paid", "priority": 610, "quota_reset": "utc",
+      "key_url": "https://console.anthropic.com/settings/keys",
+      "limits_url": "https://docs.anthropic.com/en/api/rate-limits",
+      "free_note": "Paid. No standing free API tier.",
+      "official_quota": true,
+      "suggested": []
+    },
+    {
+      "preset": "openai-compatible", "name": "Other OpenAI-compatible API", "kind": "openai",
+      "base_url": "https://", "tier": "paid", "priority": 700, "quota_reset": "utc",
+      "free_note": "Any server that implements /chat/completions.",
+      "official_quota": false, "custom": true,
+      "suggested": []
+    },
+    {
+      "preset": "anthropic-compatible", "name": "Other Anthropic-compatible API", "kind": "anthropic",
+      "base_url": "https://", "tier": "paid", "priority": 710, "quota_reset": "utc",
+      "free_note": "Any server that implements /v1/messages.",
+      "official_quota": false, "custom": true,
+      "suggested": []
+    },
+    {
+      "preset": "ollama", "name": "Ollama", "kind": "ollama",
+      "base_url": "http://127.0.0.1:11434",
+      "tier": "local", "locality": "local", "priority": 900, "needs_key": false,
+      "free_note": "Runs on this computer. No quota.",
+      "official_quota": false,
+      "suggested": []
+    },
+    {
+      "preset": "lmstudio", "name": "LM Studio", "kind": "openai",
+      "base_url": "http://127.0.0.1:1234/v1",
+      "tier": "local", "locality": "local", "priority": 910, "needs_key": false,
+      "free_note": "Runs on this computer. Start its local server first.",
+      "official_quota": false,
+      "suggested": []
+    }
+  ],
+  "local_suggestions": [
+    {"model": "qwen3.5:4b", "size": "3.3 to 4.0 GB", "note": "Starting point for a 16 GB computer: chat, tools and vision."},
+    {"model": "qwen3.5:9b", "size": "6.6 to 7.6 GB", "note": "Better answers, but slower. On a 16 GB computer it leaves little memory for other programs."},
+    {"model": "embeddinggemma", "size": "0.6 GB", "note": "Meaning-based memory search.", "roles": ["embedding"]},
+    {"model": "nomic-embed-text", "size": "0.3 GB", "note": "Smaller embedding model.", "roles": ["embedding"]}
+  ]
+}
