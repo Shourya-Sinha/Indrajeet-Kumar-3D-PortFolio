@@ -206,6 +206,7 @@ class Browser:
         # A driver that outlived its stop must be collected here, while the loop is
         # still alive. Collected after the loop is closed, its transport raises
         # "Event loop is closed" and CI shows a red annotation for a passing job.
+        del context, playwright, part
         gc.collect()
 
     # -- using ----------------------------------------------------------------------------------

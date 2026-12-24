@@ -50,10 +50,10 @@ STACKS = {
         },
     },
     "cmake": {
-        "tools": ["cmake", "ctest"], "language": "C++", "fix": ("calc.hpp", "a - b", "a + b"), "failing": "adds",
+        "tools": ["cmake", "ctest"], "language": "C++", "fix": ("adds.cpp", "add(2, -3)); return add(2, -3)", "add(2, 3)); return add(2, 3)"), "failing": "adds",
         "files": {
             "CMakeLists.txt": "cmake_minimum_required(VERSION 3.20)\nproject(calc CXX)\nenable_testing()\nadd_executable(adds adds.cpp)\nadd_executable(zero zero.cpp)\nadd_test(NAME adds COMMAND adds)\nadd_test(NAME zero COMMAND zero)\n",
-            "calc.hpp": "inline int add(int a, int b) { return a - b; }\n", "adds.cpp": '#include "calc.hpp"\n#include <stdio.h>\nint main() { printf("%d\\n", add(2, 3)); return add(2, 3) == 5 ? 0 : 1; }\n', "zero.cpp": '#include "calc.hpp"\nint main() { return add(4, 0) == 4 ? 0 : 1; }\n',
+            "calc.hpp": "inline int add(int a, int b) { return a + b; }\n", "adds.cpp": '#include "calc.hpp"\n#include <stdio.h>\nint main() { printf("%d\\n", add(2, -3)); return add(2, -3) == 5 ? 0 : 1; }\n', "zero.cpp": '#include "calc.hpp"\nint main() { return add(4, 0) == 4 ? 0 : 1; }\n',
         },
     },
     "make": {
@@ -165,7 +165,7 @@ async def test_fail_change_pass(app, name, record_property):
     assert old not in on_disk and new in on_disk, f"the fix is not on disk: {on_disk!r}"
     after = await use(app, "project_test")
     if after.data["status"] != "passed":
-        stamps = {str(p.relative_to(root)): round(p.stat().st_mtime, 3) for p in sorted(root.rglob("*")) if p.is_file() and (p.suffix in {".hpp", ".h", ".cpp", ".tlog"} or (p.suffix in {".obj", ".exe", ".o"} and (root / "build") in p.parents))}
+        stamps = {str(p.relative_to(root)): round(p.stat().st_mtime, 3) for p in sorted(root.rglob("*")) if p.is_file() and p.name in {"calc.hpp", "adds.cpp", "zero.cpp", "adds.obj", "adds.exe", "CL.read.1.tlog"}}
         record_property("build", f"times: {stamps}")
         said = [ln.strip() for ln in after.content.splitlines() if any(w in ln.lower() for w in ("adds", "calc", "cl.exe", "up-to-date", "compil"))][-40:]
         raise AssertionError(f"build said: {' | '.join(said)[-1600:]}")
