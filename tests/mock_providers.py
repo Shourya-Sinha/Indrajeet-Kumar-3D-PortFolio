@@ -291,6 +291,9 @@ class MockProviders:
             return JSONResponse({"embeddings": [self._vector(t) for t in body["input"]]})
         if name not in self.loaded:
             self.loaded.append(name)
+        if body.get("keep_alive") == 0:  # the documented way to unload
+            self.loaded = [n for n in self.loaded if n != name]
+            return JSONResponse({"done": True})
         if not body.get("messages"):
             return JSONResponse({"done": True})
         step = self._step(name, body, request.headers)

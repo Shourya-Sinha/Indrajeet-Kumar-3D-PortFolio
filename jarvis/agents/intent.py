@@ -483,7 +483,12 @@ def _find(m):
     return Step("file_search", {"query": m[1]})
 
 
-@rule("web search", r"(?:google|search (?:google|the web|online|the internet|web) for|search on google for) (.{2,150})", r"google (?:par|pe) (.{2,120}?) (?:search karo|dhundo|khojo)", r"(.{2,120}?) (?:google|ko google) (?:par |pe )?(?:search )?karo")
+@rule("web search", r"search (?:the web|online|the internet|web|on google) for (.{2,150})")
+def _web_search(m):
+    return Step("web_search", {"query": m[1]})
+
+
+@rule("google", r"google (.{2,150})", r"google (?:par|pe) (.{2,120}?) (?:search karo|dhundo|khojo)", r"(.{2,120}?) (?:google|ko google) (?:par |pe )?(?:search )?karo")
 def _google(m):
     return Step("web_open", {"url": f"https://www.google.com/search?q={quote_plus(m[1])}"})
 

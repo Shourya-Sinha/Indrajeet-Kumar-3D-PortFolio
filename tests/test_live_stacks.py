@@ -161,8 +161,10 @@ async def test_fail_change_pass(app, name, record_property):
     file, old, new = case["fix"]
     await use(app, "change_propose", title="Correct the result", explanation="The wrong sign was used.", files=[{"path": file, "edits": [{"find": old, "replace": new}]}])
     assert (await use(app, "change_apply")).ok
+    on_disk = (root / file).read_text(encoding="utf-8", errors="replace")
+    assert old not in on_disk and new in on_disk, f"the fix is not on disk: {on_disk!r}"
     after = await use(app, "project_test")
-    assert after.data["status"] == "passed" and (not counted or (after.data["passed"], after.data["failed"]) == (2, 0)), after.content[-3000:]
+    assert after.data["status"] == "passed" and (not counted or (after.data["passed"], after.data["failed"]) == (2, 0)), f"command: {after.data['command']}; {after.content[-2400:]}"
 
     for task in ("build", "lint"):
         if unit[task] and case.get(task, True):

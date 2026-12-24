@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import fnmatch
 import re
 import shutil
 from pathlib import Path
@@ -52,8 +53,22 @@ async def must(app: Jarvis, folder: Path, *args: str, **options: Any) -> str:
 
 async def compare(app: Jarvis, folder: Path, *what: str, path: str = "", limit: int = 400_000) -> str:
     """The output of `git diff` or `git show`, for this folder only and without the files the owner protects."""
-    hidden = [f":(exclude,icase,glob)**/{p.strip('/')}{end}" for p in app.settings.current.files.deny_patterns if not p.startswith("!") for end in ("", "/**")]
-    return await must(app, folder, what[0], "--no-ext-diff", "--no-textconv", "--relative", *what[1:], "--", path or ".", *hidden, limit=limit)
+    deny = app.settings.current.files.deny_patterns
+    opened = [p[1:] for p in deny if p.startswith("!")]
+    deferred: list[str] = []
+    hidden: list[str] = []
+    for p in deny:
+        if p.startswith("!"):
+            continue
+        if any(fnmatch.fnmatchcase(e, p) for e in opened):
+            deferred.append(p)  # git cannot exclude a pattern and keep its exceptions; is_sensitive decides below
+            continue
+        hidden += [f":(exclude,icase,glob)**/{p.strip('/')}{end}" for end in ("", "/**")]
+    text = await must(app, folder, what[0], "--no-ext-diff", "--no-textconv", "--relative", *what[1:], "--", path or ".", *hidden, limit=limit)
+    if not deferred:
+        return text
+    parts = re.split(r"(?=^diff --git )", text, flags=re.M)
+    return "".join(s for s in parts if not (s.startswith("diff --git ") and (m := re.match(r"diff --git a/.+ b/(.+)$", s.splitlines()[0])) and app.path_policy.is_sensitive(m.group(1))))
 
 
 async def state(app: Jarvis, folder: Path) -> dict[str, Any] | None:

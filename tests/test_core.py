@@ -65,7 +65,7 @@ class TestSecrets:
         assert "plain-looking" not in text and "ghp_" not in text and text.startswith("a ") and text.endswith(" c")
 
 
-    @pytest.mark.parametrize("key", ["gsk_" + "aB3" * 17, "xai-" + "aB3" * 20, "tvly-dev-" + "aB3" * 10, "nvapi-" + "aB3" * 20, "glpat-" + "aB3" * 7, "npm_" + "aB3" * 12, "pypi-" + "aB3" * 30, "sk-ant-api03-" + "aB3" * 20, "csk-" + "aB3" * 12, "sk_live_" + "aB3" * 8])
+    @pytest.mark.parametrize("key", ["gsk_" + "aB3" * 17, "xai-" + "aB3" * 20, "tvly-dev-" + "aB3" * 10, "nvapi-" + "aB3" * 20, "glpat-" + "aB3" * 7, "npm_" + "aB3" * 12, "pypi-" + "aB3" * 30, "sk-ant-api03-" + "aB3" * 20, "csk-" + "aB3" * 12, "sk_live_" + "aB3" * 8, "sn-" + "aB3" * 12])
     def test_shapes_of_keys(self, core, key):
         assert core.secrets.contains_secret(f"key = {key}") and key not in core.secrets.redact(f"x {key} y")
 

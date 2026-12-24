@@ -159,6 +159,8 @@ async def test_unloading_frees_the_memory(local):
     await local.models.load_local(ID)
     assert [m for m in (await local.models.local_status())["loaded"]]
     await local.models.unload_local(MODEL)
+    loaded: list = [{"name": MODEL}]
     async with asyncio.timeout(90):
-        while (await local.models.local_status())["loaded"]:
+        while loaded := (await local.models.local_status())["loaded"]:
             await asyncio.sleep(1)
+    assert not loaded, f"still in memory after90 s: {loaded}"

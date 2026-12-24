@@ -311,6 +311,10 @@ class ModelManager:
 
     async def delete_local(self, name: str) -> None:
         provider, adapter = self._ollama()
+        try:
+            await adapter.unload(name)  # Ollama's delete does not free the memory by itself
+        except ProviderError:
+            pass
         await adapter.delete(name)
         if self._app.settings.current.model(f"{provider.id}/{name}"):
             self.remove_model(f"{provider.id}/{name}")

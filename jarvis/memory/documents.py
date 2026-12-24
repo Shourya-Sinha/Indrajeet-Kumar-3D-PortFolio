@@ -109,16 +109,23 @@ class DocumentIndex:
         return {"files": total, "updated": added, "skipped": skipped}
 
     def _files(self, root: Path):
+        from ..security.paths import walk
+
         count = 0
-        for path in sorted(root.rglob("*")):
-            relative = path.relative_to(root)
-            if any(p.lower() in SKIP_DIRS or p.startswith(".") for p in relative.parts):
+        for base, dirs, names in walk(root):
+            dirs[:] = sorted(d for d in dirs if d.lower() not in SKIP_DIRS and not d.startswith("."))
+            here = Path(base).relative_to(root)
+            if any(p.lower() in SKIP_DIRS or p.startswith(".") for p in here.parts):
                 continue
-            if path.is_file() and path.suffix.lower() in TEXT_TYPES | DOCUMENT_TYPES and self._app.path_policy.allowed(str(path)):
-                count += 1
-                if count > 5000:
-                    return
-                yield path
+            for name in sorted(names):
+                if name.startswith("."):
+                    continue
+                path = Path(base) / name
+                if path.suffix.lower() in TEXT_TYPES | DOCUMENT_TYPES and self._app.path_policy.allowed(str(path)):
+                    count += 1
+                    if count > 5000:
+                        return
+                    yield path
 
     def search(self, query: str, limit: int = 6) -> list[dict[str, Any]]:
         match = fts_query(query)

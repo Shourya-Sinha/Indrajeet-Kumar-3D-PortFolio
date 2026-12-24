@@ -451,6 +451,16 @@ class TestGit:
         assert done.ok, done.summary
         assert (await git(app, repo, "log", "--oneline")).strip().endswith("Start the project")
 
+    async def test_the_example_environment_file_appears_in_a_diff_and_the_real_one_does_not(self, app, shop):
+        (shop / ".env.example").write_text("KEY=\n")
+        (shop / ".env.local").write_text("SECRET=1\n")
+        await git(app, shop, "add", ".env.example", ".env.local")
+        await git(app, shop, "commit", "-qm", "environment")
+        (shop / ".env.example").write_text("KEY=changed\n")
+        (shop / ".env.local").write_text("SECRET=changed\n")
+        diff = (await use(app, "git_info", what="diff")).content
+        assert ".env.example" in diff and "KEY=changed" in diff and ".env.local" not in diff and "SECRET" not in diff
+
     async def test_a_deleted_file_is_committed_as_a_deletion(self, app, shop):
         (shop / "conftest.py").unlink()
         assert (await use(app, "git_commit", message="Remove conftest")).ok

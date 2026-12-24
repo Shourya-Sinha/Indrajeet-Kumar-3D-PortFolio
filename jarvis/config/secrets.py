@@ -92,7 +92,7 @@ class _FileVault:
 TOKEN_PATTERNS = [
     re.compile(p)
     for p in (
-        r"\b(?:sk|rk|pk|csk|xai|tvly|nvapi|glpat)-(?:[A-Za-z0-9]+-)*[A-Za-z0-9_-]{20,}",
+        r"\b(?:sk|rk|pk|csk|xai|tvly|nvapi|glpat|sn)-(?:[A-Za-z0-9]+-)*[A-Za-z0-9_-]{20,}",
         r"\b(?:sk|rk)_live_[A-Za-z0-9]{20,}",
         r"\bAIza[0-9A-Za-z_-]{30,}",
         r"\bgsk_[A-Za-z0-9]{20,}",

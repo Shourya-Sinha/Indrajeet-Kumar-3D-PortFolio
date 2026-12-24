@@ -67,7 +67,7 @@ def test_a_reminder_of_only_a_time_needs_no_model():
         ("find files containing budget 2026", "file_search", {"query": "budget 2026", "where": "content"}), ("Which file has the word landlord in it?", "file_search", {"query": "landlord", "where": "content"}),
         ("search in my documents for \"income tax\"", "file_search", {"query": "income tax", "where": "content"}), ("kis file mein budget likha hai", "file_search", {"query": "budget", "where": "content"}),
         ("files mein landlord dhundo", "file_search", {"query": "landlord", "where": "content"}), ("किस फ़ाइल में बजट लिखा है", "file_search", {"query": "बजट", "where": "content"}), ("फाइलों में बजट खोजो", "file_search", {"query": "बजट", "where": "content"}),
-        ("google spring boot jwt tutorial", "web_open", {"url": "https://www.google.com/search?q=spring+boot+jwt+tutorial"}),
+        ("google spring boot jwt tutorial", "web_open", {"url": "https://www.google.com/search?q=spring+boot+jwt+tutorial"}), ("search the web for spring boot jwt", "web_search", {"query": "spring boot jwt"}), ("search online for bihar weather", "web_search", {"query": "bihar weather"}), ("search on google for taj mahal timing", "web_search", {"query": "taj mahal timing"}),
         ("youtube par arijit singh chalao", "play_music", {"query": "arijit singh"}),
         ("search arijit singh on youtube", "web_open", {"url": "https://www.youtube.com/results?search_query=arijit+singh"}),
         ("Remember that my exam is on Friday", "memory_save", {"text": "my exam is on Friday", "kind": "fact"}),

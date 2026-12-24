@@ -471,7 +471,7 @@ class TestManager:
         fleet.installed.append("other:7b")
         with pytest.raises(AllModelsFailed):
             await ask(app)
-        assert ("generate", "other:7b") in fleet.calls and fleet.loaded == []
+        assert ("chat", "other:7b") in fleet.calls and fleet.loaded == []
 
     async def test_cloud_transcription(self, app, fleet):
         provider = app.settings.current.provider("fast")
