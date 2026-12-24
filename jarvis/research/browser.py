@@ -7,6 +7,7 @@ an action only happens if the control still is what it was when the page was rea
 from __future__ import annotations
 
 import asyncio
+import gc
 import importlib.util
 import logging
 import os
@@ -202,6 +203,10 @@ class Browser:
                         await part()
                 except Exception as exc:  # it is closing anyway
                     log.debug("browser did not close cleanly: %s", exc)
+        # A driver that outlived its stop must be collected here, while the loop is
+        # still alive. Collected after the loop is closed, its transport raises
+        # "Event loop is closed" and CI shows a red annotation for a passing job.
+        gc.collect()
 
     # -- using ----------------------------------------------------------------------------------
     async def open(self, url: str, new_tab: bool = False) -> dict[str, Any]:
