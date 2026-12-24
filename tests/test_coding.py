@@ -352,6 +352,18 @@ class TestRunningTests:
         change = app.changes.list(app.projects.current()["id"])[0]
         assert change["test_run_id"] == passed.data["id"]  # the change is linked to the run that proves it
 
+    def test_narrow_gives_each_test_tool_its_own_flag(self):
+        from jarvis.coding.projects import narrow
+
+        assert narrow({"parser": "phpunit"}, "testZero") == ["--filter", "testZero"]  # not a file name
+        assert narrow({"parser": "pytest"}, "test_total") == ["-k", "test_total"]
+        assert narrow({"parser": "pytest"}, "a/b.py::test_x") == ["a/b.py::test_x"]
+        assert narrow({"parser": "maven"}, "CalcTest") == ["-Dtest=CalcTest"]
+        assert narrow({"parser": "ctest"}, "math") == ["-R", "math"]
+        assert narrow({"parser": "node", "manager": "npm", "test": "test"}, "sum") == ["--", "sum"]
+        with pytest.raises(ToolError):
+            narrow({"parser": "pytest"}, "--rootdir=/ x")
+
     async def test_one_test_only(self, app, shop):
         result = await use(app, "project_test", only="test_total")
         assert result.data["passed"] == 1 and result.data["failed"] == 0

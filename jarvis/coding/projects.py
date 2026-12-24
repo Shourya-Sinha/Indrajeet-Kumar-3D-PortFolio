@@ -292,4 +292,6 @@ def narrow(unit: dict[str, Any], only: str) -> list[str]:
         return ["--filter", only]
     if parser == "ctest":
         return ["-R", only]
+    if parser == "phpunit":
+        return ["--filter", only]
     return ["--", only] if parser == "node" and unit["manager"] == "npm" and "--" not in unit["test"] else [only]
